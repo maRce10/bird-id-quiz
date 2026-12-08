@@ -1,6 +1,6 @@
 import {
   ebirdHtml, parseSpeciesPage, speciesDescription, parseRegionList, taxonomyFor, fullTaxonomy,
-  hotspotsNear, recentSpeciesNear, geocode, parseCoords, birdListPath, parseListCodes,
+  hotspotsNear, recentSpeciesNear, geocode, parseCoords, birdListPath, parseListCodes, isCaptiveOrigin,
   photoUrl, audioUrl, spectrogramUrl, speciesUrl, assetLabel, barchartPath, parseBarchart, cleanTitle,
 } from "./ebird.js";
 
@@ -21,7 +21,7 @@ const MEDIA_VERSION = 2;   // bump when the cached media format changes
 // ---------- state ----------
 const settings = {
   source: "region", region: "", listText: "",
-  mode: "photo", soundType: "all", photoSex: "all", photoCount: "one", clipSec: 20, listenMax: 0, listenOrder: "common", rarity: "all", recsPerSpecies: 2, sayWhen: "after", saySci: false, nOptions: 4, distractors: "family", length: 20,
+  mode: "photo", soundType: "all", photoSex: "all", photoCount: "one", clipSec: 20, listenMax: 0, listenOrder: "common", rarity: "all", wildOnly: true, recsPerSpecies: 2, sayWhen: "after", saySci: false, nOptions: 4, distractors: "family", length: 20,
   locale: "en", showSci: true, excludedSpecies: [], excludedFamilies: [],
   place: null, placeKind: "recent", radius: 10, hotspot: "",
 };
@@ -94,6 +94,8 @@ async function init() {
   renderLiked();
   $$("[data-pick]").forEach((b) => b.addEventListener("click", pickOnEbird));
   $("#raritySel").value = settings.rarity || "all";
+  $("#wildChk").checked = settings.wildOnly !== false;
+  $("#wildChk").addEventListener("change", () => { settings.wildOnly = $("#wildChk").checked; store.set("settings", settings); rarityLabels(); rarity.keep = rarityKeep(settings.rarity || "all", rarity.freq); showPool(); });
   $("#raritySel").addEventListener("change", () => { settings.rarity = $("#raritySel").value; store.set("settings", settings); refreshRarity(); });
   chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.pickedList?.newValue) usePickedList(); });
   usePickedList();   // a list picked while the quiz was closed
@@ -186,11 +188,12 @@ async function loadRegion() {
   }
   const btn = $("#loadRegionBtn"); btn.disabled = true;
   try {
-    const all = new Set(), titles = [], places = [];
+    const all = new Set(), titles = [], places = [], exotic = {};
     for (const [i, code] of lists.entries()) {
       const kind = code.startsWith("S") ? "checklist" : "bird list";
       status(`Reading the eBird ${kind} ${code}${lists.length > 1 ? ` (${i + 1} of ${lists.length})` : ""}…`);
-      const { title, codes, place } = parseRegionList(await ebirdHtml(birdListPath(code)));
+      const { title, codes, place, exotic: ex } = parseRegionList(await ebirdHtml(birdListPath(code)));
+      Object.assign(exotic, ex);
       const fq = code.startsWith("S") ? place : code;
       if (fq && !places.includes(fq)) places.push(fq);
       if (!codes.length) throw new Error(`No species found in ${code}. Check it, and that you can open ebird.org${birdListPath(code)}.`);
@@ -198,7 +201,7 @@ async function loadRegion() {
     }
     status(`Found ${all.size} taxa. Getting names…`);
     const label = lists.length === 1 ? titles[0] : `${lists.length} eBird lists: ${[...new Set(titles)].join(" · ")}`;
-    pool = { label, locale: settings.locale, species: await speciesFromCodes([...all]), freqRegions: places };
+    pool = { label, locale: settings.locale, species: await speciesFromCodes([...all]), freqRegions: places, exotic };
     settings.excludedSpecies = [];
     await savePool();
     showPool();
@@ -225,7 +228,7 @@ async function usePickedList() {
   try {
     status(`Found ${list.codes.length} taxa on eBird. Getting names…`);
     pool = { label: cleanTitle(list.title) || "eBird list", locale: settings.locale,
-      species: await speciesFromCodes(list.codes), freqRegions: list.place ? [list.place] : [] };
+      species: await speciesFromCodes(list.codes), freqRegions: list.place ? [list.place] : [], exotic: list.exotic || {} };
     settings.excludedSpecies = [];
     await savePool();
     showPool();
@@ -350,18 +353,18 @@ async function loadPlace() {
   if (!(await ensureAccess())) return;
   const btn = $("#loadPlaceBtn"); btn.disabled = true;
   try {
-    let codes, label, freqRegions = [];
+    let codes, label, freqRegions = [], exotic = {};
     if (settings.placeKind === "hotspot") {
       const locId = $("#hotspotSel").value;
       if (!locId) throw new Error(apiKey ? "Pick a hotspot first." : "Add your eBird API key first.");
       status("Reading the hotspot's bird list…");
       const parsed = parseRegionList(await ebirdHtml(birdListPath(locId)));
-      codes = parsed.codes;
+      codes = parsed.codes; exotic = parsed.exotic;
       label = parsed.title || nearbyHotspots.find((h) => h.locId === locId)?.locName || locId;
       freqRegions = [locId];
     } else {
       status(`Getting birds reported within ${settings.radius} km in the last 30 days…`);
-      codes = await recentSpeciesNear(settings.place.lat, settings.place.lng, settings.radius, apiKey);
+      ({ codes, exotic } = await recentSpeciesNear(settings.place.lat, settings.place.lng, settings.radius, apiKey));
       const nm = settings.place.name;
       const short = parseCoords(nm) || /^My location/.test(nm) ? nm : nm.split(",")[0];
       label = `Within ${settings.radius} km of ${short} · last 30 days`;
@@ -376,7 +379,7 @@ async function loadPlace() {
     }
     if (!codes.length) throw new Error("eBird has no birds for this place and setting. Try a larger distance or another hotspot.");
     status(`Found ${codes.length} taxa. Getting names…`);
-    pool = { label, locale: settings.locale, species: await speciesFromCodes(codes), freqRegions };
+    pool = { label, locale: settings.locale, species: await speciesFromCodes(codes), freqRegions, exotic };
     settings.excludedSpecies = [];
     await savePool();
     showPool();
@@ -475,13 +478,17 @@ function showPool(extra = "") {
 
 // ---------- how common: leave out rare species (eBird bar-chart frequency) ----------
 const rarity = { pool: null, freq: null, keep: null };   // keep: Set of codes the filter keeps (null = all)
-const shownSpecies = () => (pool ? (rarity.keep ? pool.species.filter((s) => rarity.keep.has(s.code)) : pool.species) : []);
+/** Species after "Only wild birds" (escapees and provisional introductions left out). */
+const wildSpecies = () => (!pool ? [] : settings.wildOnly === false || !pool.exotic ? pool.species
+  : pool.species.filter((s) => !isCaptiveOrigin(pool.exotic[s.code])));
+const shownSpecies = () => (rarity.keep ? wildSpecies().filter((s) => rarity.keep.has(s.code)) : wildSpecies());
 
 /** Which species each "How common" choice keeps. Species the bar chart doesn't list are kept. */
 function rarityKeep(choice, freq) {
   if (!freq || choice === "all") return null;
-  const known = pool.species.filter((s) => freq.has(s.code));
-  const unknown = pool.species.filter((s) => !freq.has(s.code)).map((s) => s.code);
+  const base = wildSpecies();
+  const known = base.filter((s) => freq.has(s.code));
+  const unknown = base.filter((s) => !freq.has(s.code)).map((s) => s.code);
   const score = (s) => freq.get(s.code);
   let keep;
   if (choice === "norare") keep = known.filter((s) => score(s) >= 0.5);       // present much of the year, or often
@@ -490,13 +497,26 @@ function rarityKeep(choice, freq) {
   return new Set([...keep.map((s) => s.code), ...unknown]);
 }
 
+/** Species counts on the "How common" choices (they depend on "Only wild birds"). */
+function rarityLabels() {
+  const sel = $("#raritySel");
+  for (const o of sel.options) o.textContent = o.textContent.replace(/ \(\d+ species\)$/, "");
+  const nCaptive = pool?.exotic ? pool.species.filter((s) => isCaptiveOrigin(pool.exotic[s.code])).length : 0;
+  $("#wildNote").textContent = !pool?.exotic ? "(reload this list to use it)"
+    : nCaptive ? `(leave out ${nCaptive} species eBird marks as escaped from captivity)`
+    : "(eBird marks no escaped species in this list)";
+  if (!rarity.freq) return;
+  for (const o of sel.options) if (o.value !== "all") o.textContent += ` (${rarityKeep(o.value, rarity.freq).size} species)`;
+  sel.options[0].textContent += ` (${wildSpecies().length} species)`;
+}
+
 async function refreshRarity() {
   const sel = $("#raritySel"), note = $("#rarityNote");
   const forPool = pool;
   if (!forPool) return;
   if (rarity.pool !== forPool) {
     rarity.pool = forPool; rarity.freq = null; rarity.keep = null;
-    for (const o of sel.options) o.textContent = o.textContent.replace(/ \(\d+ species\)$/, "");
+    rarityLabels();
     if (!forPool.freqRegions?.length) {
       sel.disabled = true; sel.value = "all";
       note.textContent = "Needs an eBird region, hotspot or checklist (eBird's bar charts say how common each species is).";
@@ -508,8 +528,7 @@ async function refreshRarity() {
     if (pool !== forPool) return;   // another list was loaded meanwhile
     rarity.freq = freq;
     if (!freq) { note.textContent = "eBird's bar chart for this place didn't load, so all species are kept."; sel.disabled = true; return; }
-    for (const o of sel.options) if (o.value !== "all") o.textContent += ` (${rarityKeep(o.value, freq).size} species)`;
-    sel.options[0].textContent = `All species, rare ones too (${pool.species.length} species)`;
+    rarityLabels();
     note.textContent = "From eBird's bar charts: how often each species is reported, through the year.";
   }
   sel.value = settings.rarity || "all";
@@ -543,8 +562,9 @@ function activeSpecies() {
 
 function updatePoolStatus(extra = "") {
   const n = activeSpecies().length;
-  const shown = shownSpecies().length, out = pool.species.length - shown;
-  status(`${pool.label}: ${n} of ${shown} species selected` + (out ? ` (${out} rarer species left out)` : "") + "." + (extra ? " " + extra : ""), n >= 2 ? "ok" : "err");
+  const wild = wildSpecies().length, shown = shownSpecies().length;
+  const out = [pool.species.length - wild && `${pool.species.length - wild} escaped`, wild - shown && `${wild - shown} rarer`].filter(Boolean);
+  status(`${pool.label}: ${n} of ${shown} species selected` + (out.length ? ` (${out.join(" and ")} species left out)` : "") + "." + (extra ? " " + extra : ""), n >= 2 ? "ok" : "err");
   $("#startBtn").disabled = n < 2;
   $("#startHint").textContent = n < 2 ? "Select at least 2 species." : "";
 }

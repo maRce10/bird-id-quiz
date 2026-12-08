@@ -195,6 +195,7 @@ export function parseRegionList(html) {
     const m = (a.getAttribute("href") || "").match(/\/species\/([a-z0-9]+)/i);
     if (m) codes.add(m[1]);
   }
+  const exotic = exoticStatus(links);
   const title = cleanTitle(doc.title);
   const cl = /^eBird Checklist/.test(doc.title || "");
   // A checklist's place, for how common its species are there: its hotspot, else its most specific region.
@@ -206,8 +207,26 @@ export function parseRegionList(html) {
       place = regs.sort((a, b) => b.length - a.length)[0] || "";
     }
   }
-  return { title, codes: [...codes], place };
+  return { title, codes: [...codes], place, exotic };
 }
+
+/** eBird marks introduced species in its lists with an icon: escapee (escaped from captivity),
+ *  provisional (introduced, not yet established) or naturalized (established in the wild).
+ *  Returns {speciesCode: "escapee" | "provisional" | "naturalized"} for the marked ones. */
+export function exoticStatus(links) {
+  const out = {};
+  for (const a of links) {
+    const code = ((a.getAttribute("href") || "").match(/\/species\/([a-z0-9]+)/i) || [])[1];
+    const box = a.closest(".Obs, li, section, tr");
+    const icon = box && box.querySelector("[class*='Icon--exotic']");
+    const kind = icon && ((icon.getAttribute("class") || "").match(/Icon--exotic(Escapee|Provisional|Naturalized)/) || [])[1];
+    if (code && kind) out[code] = kind.toLowerCase();
+  }
+  return out;
+}
+
+/** Species that count for "only wild birds" filtering: escapees and provisional introductions are left out. */
+export const isCaptiveOrigin = (status) => status === "escapee" || status === "provisional";
 
 /** eBird's year-round bar chart for a region or hotspot. */
 export const barchartPath = (code) => `/barchart?r=${code}&bmo=1&emo=12&byr=1900&eyr=${new Date().getFullYear()}&spp=`;
@@ -284,7 +303,13 @@ export async function hotspotsNear(lat, lng, distKm, key) {
 /** Species codes reported within distKm (max 50) of a point in the last `days` days (max 30). */
 export async function recentSpeciesNear(lat, lng, distKm, key, days = 30) {
   const obs = await ebirdApi("/data/obs/geo/recent", key, { lat, lng, dist: distKm, back: days, maxResults: 10000 });
-  return [...new Set(obs.map((o) => o.speciesCode))];
+  // the API marks introduced species: X = escapee, P = provisional, N = naturalized
+  const exotic = {};
+  for (const o of obs) {
+    const k = { X: "escapee", P: "provisional", N: "naturalized" }[o.exoticCategory];
+    if (k) exotic[o.speciesCode] = k;
+  }
+  return { codes: [...new Set(obs.map((o) => o.speciesCode))], exotic };
 }
 
 /** Place-name search (OpenStreetMap Nominatim, no key). */

@@ -261,3 +261,5 @@ textarea { width: 100%; resize: vertical; }
 .more-info summary::before { content: "▸ "; }
 .more-info[open] summary::before { content: "▾ "; }
 .more-body { margin: 6px 0 4px; line-height: 1.5; }
+
+.wild-check { flex-basis: 100%; }

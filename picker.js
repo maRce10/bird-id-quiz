@@ -22,6 +22,19 @@
     return [...codes];
   }
 
+  /** eBird's marks for introduced species (escapee, provisional, naturalized), by species code. */
+  function exoticOnPage() {
+    const out = {};
+    for (const a of document.querySelectorAll("a[href*='/species/']")) {
+      const code = ((a.getAttribute("href") || "").match(/\/species\/([a-z0-9]+)/i) || [])[1];
+      const box = a.closest(".Obs, li, section, tr");
+      const icon = box && box.querySelector("[class*='Icon--exotic']");
+      const kind = icon && ((icon.getAttribute("class") || "").match(/Icon--exotic(Escapee|Provisional|Naturalized)/) || [])[1];
+      if (code && kind) out[code] = kind.toLowerCase();
+    }
+    return out;
+  }
+
   /** Where "how common" can come from for this page: a hotspot or region code. */
   function placeOfPage() {
     const u = new URL(location.href);
@@ -86,7 +99,7 @@
       btn.disabled = true; btn.classList.add("done"); btn.textContent = "✓ Sent to Bird ID Quiz";
       chrome.runtime.sendMessage({
         type: "pickedList",
-        list: { url: location.href, title: document.title, codes, place: placeOfPage(), at: Date.now() },
+        list: { url: location.href, title: document.title, codes, place: placeOfPage(), exotic: exoticOnPage(), at: Date.now() },
       });
     };
     render();

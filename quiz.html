@@ -121,6 +121,7 @@
               <option value="photo">📷 Photos</option>
               <option value="audio">🔊 Sounds</option>
               <option value="mixed">Both</option>
+              <option value="listen">🎧 Listen and learn (no quiz)</option>
             </select>
           </label>
           <label class="field" id="soundTypeField"><span>Sounds</span>
@@ -137,18 +138,39 @@
               <option value="female">Females only</option>
             </select>
           </label>
-          <label class="field"><span>Answer choices</span>
+          <label class="field" id="photoCountField"><span>Photos per question</span>
+            <select id="photoCountSel">
+              <option value="one">One photo</option>
+              <option value="all">All the species' photos (swipe)</option>
+            </select>
+          </label>
+          <label class="field quiz-only"><span>Answer choices</span>
             <select id="nOptSel"><option>3</option><option selected>4</option><option>5</option><option>6</option></select>
           </label>
-          <label class="field"><span>Wrong answers come from</span>
+          <label class="field quiz-only"><span>Wrong answers come from</span>
             <select id="distSel">
               <option value="genus">The same genus, when possible (hardest)</option>
               <option value="family">The same family, when possible (harder)</option>
               <option value="random">Anywhere in the list</option>
             </select>
           </label>
-          <label class="field"><span>Questions</span>
+          <label class="field quiz-only"><span>Questions</span>
             <select id="lenSel"><option>10</option><option selected>20</option><option>50</option><option value="0">Endless</option></select>
+          </label>
+          <label class="field listen-only"><span>Play each recording for</span>
+            <select id="clipSel">
+              <option value="10">10 seconds</option><option value="20">20 seconds</option><option value="30">30 seconds</option>
+              <option value="60">1 minute</option><option value="0">The whole recording</option>
+            </select>
+          </label>
+          <label class="field listen-only"><span>Recordings per species</span>
+            <select id="recsSel"><option>1</option><option>2</option><option>3</option></select>
+          </label>
+          <label class="field listen-only"><span>Say the name</span>
+            <select id="saySel">
+              <option value="after">After each recording</option>
+              <option value="both">Before and after</option>
+            </select>
           </label>
           <label class="field"><span>Names in</span>
             <select id="localeSel">
@@ -162,6 +184,7 @@
             </select>
           </label>
           <label class="check"><input type="checkbox" id="sciChk" checked> Show scientific names</label>
+          <label class="check listen-only"><input type="checkbox" id="saySciChk"> Also say the scientific name</label>
         </div>
       </div>
 
@@ -185,6 +208,29 @@
         <button id="nextBtn" class="btn primary" hidden>Next ›</button>
       </div>
       <div id="loading" class="loading" hidden><div class="spinner"></div><span id="loadingMsg">Loading…</span></div>
+    </section>
+
+    <!-- ================= LISTEN ================= -->
+    <section id="listen" class="screen" hidden>
+      <div class="qcard">
+        <div class="prompt"><span id="lPrompt"></span> <span class="muted l-count" id="lCount"></span></div>
+        <div class="media">
+          <div class="audio-box">
+            <audio id="lAud" preload="auto"></audio>
+            <div id="lSpecBox"></div>
+          </div>
+        </div>
+        <div class="credit" id="lCredit"></div>
+      </div>
+      <div class="reveal listen-name" id="lName"></div>
+      <div class="listen-ctl">
+        <button class="btn" id="lPrevBtn" aria-label="Previous bird" title="Previous bird (←)">⏮</button>
+        <button class="btn primary" id="lPauseBtn" aria-label="Pause" title="Pause / play (space)">❚❚</button>
+        <button class="btn" id="lNextBtn" aria-label="Next bird" title="Next bird (→)">⏭</button>
+        <button class="btn" id="lStopBtn">Stop</button>
+      </div>
+      <p class="muted center" id="lStatus"></p>
+      <p class="muted keys center">The screen stays on while listening. Car and headphone buttons (next, previous, pause) work too.</p>
     </section>
 
     <!-- ================= RESULTS ================= -->

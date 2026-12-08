@@ -201,3 +201,27 @@ textarea { width: 100%; resize: vertical; }
 }
 #hotspotField { grid-column: 1 / -1; }
 #keySaved { margin-bottom: 8px; }
+
+/* photo strip: swipe or use the arrows */
+.carousel { position: relative; width: 100%; }
+.car-track { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
+.car-track::-webkit-scrollbar { display: none; }
+.car-track img.photo { flex: 0 0 100%; width: 100%; scroll-snap-align: center; }
+.car-nav {
+  position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border-radius: 50%; border: 0;
+  background: rgba(11, 4, 5, .55); color: var(--mako-9); font-size: 26px; line-height: 1; cursor: pointer; display: grid; place-items: center;
+}
+.car-nav.prev { left: 8px; } .car-nav.next { right: 8px; }
+.car-nav:disabled { opacity: 0; pointer-events: none; }
+.car-count { position: absolute; right: 10px; bottom: 8px; padding: 2px 9px; border-radius: 999px; background: rgba(11, 4, 5, .6); color: var(--mako-9); font-size: .8rem; }
+
+/* listen mode */
+.l-count { font-weight: 400; font-size: .9rem; float: right; }
+#lSpecBox { min-height: 160px; display: flex; flex-direction: column; justify-content: center; }
+#lSpecBox .loading { color: var(--media-muted); }
+.listen-name { margin-top: 12px; min-height: 76px; }
+.listen-name .l-name { font-size: 1.35rem; }
+.listen-ctl { display: flex; justify-content: center; gap: 10px; margin: 14px 0 6px; flex-wrap: wrap; }
+.listen-ctl .btn { min-width: 64px; font-size: 1.15rem; }
+.center { text-align: center; }
+@media (max-width: 560px) { .l-count { float: none; display: block; } #lSpecBox { min-height: 130px; } }

@@ -21,7 +21,7 @@ const MEDIA_VERSION = 2;   // bump when the cached media format changes
 // ---------- state ----------
 const settings = {
   source: "region", region: "", listText: "",
-  mode: "photo", soundType: "all", photoSex: "all", nOptions: 4, distractors: "family", length: 20,
+  mode: "photo", soundType: "all", photoSex: "all", photoCount: "one", clipSec: 20, recsPerSpecies: 2, sayWhen: "after", saySci: false, nOptions: 4, distractors: "family", length: 20,
   locale: "en", showSci: true, excludedSpecies: [], excludedFamilies: [],
   place: null, placeKind: "recent", radius: 10, hotspot: "",
 };
@@ -73,6 +73,11 @@ async function init() {
   $("#modeSel").value = settings.mode;
   $("#soundTypeSel").value = settings.soundType;
   $("#photoSexSel").value = settings.photoSex || "all";
+  $("#photoCountSel").value = settings.photoCount || "one";
+  $("#clipSel").value = String(settings.clipSec ?? 20);
+  $("#recsSel").value = String(settings.recsPerSpecies || 2);
+  $("#saySel").value = settings.sayWhen || "after";
+  $("#saySciChk").checked = !!settings.saySci;
   syncSoundField();
   $("#nOptSel").value = String(settings.nOptions);
   $("#distSel").value = settings.distractors;
@@ -90,13 +95,18 @@ async function init() {
   $("#familySearch").addEventListener("input", filterFamilies);
   $("#famAll").addEventListener("click", () => setAllFamilies(true));
   $("#famNone").addEventListener("click", () => setAllFamilies(false));
-  $("#startBtn").addEventListener("click", () => startQuiz());
+  $("#startBtn").addEventListener("click", () => (settings.mode === "listen" ? startListening() : startQuiz()));
+  $("#lPauseBtn").addEventListener("click", () => toggleListenPause());
+  $("#lNextBtn").addEventListener("click", () => skipListen(1));
+  $("#lPrevBtn").addEventListener("click", () => skipListen(-1));
+  $("#lStopBtn").addEventListener("click", () => show("setup"));
+  document.addEventListener("visibilitychange", () => { if (listen.on && document.visibilityState === "visible") keepAwake(true); });
   $("#quitBtn").addEventListener("click", endQuiz);
   $("#nextBtn").addEventListener("click", nextQuestion);
   $("#againBtn").addEventListener("click", () => startQuiz());
   $("#missedBtn").addEventListener("click", () => startQuiz(session.missed.map((m) => m.target.code)));
   $("#setupBtn").addEventListener("click", () => show("setup"));
-  for (const id of ["#modeSel", "#soundTypeSel", "#photoSexSel", "#nOptSel", "#distSel", "#lenSel", "#localeSel", "#sciChk"]) {
+  for (const id of ["#modeSel", "#soundTypeSel", "#photoSexSel", "#photoCountSel", "#clipSel", "#recsSel", "#saySel", "#saySciChk", "#nOptSel", "#distSel", "#lenSel", "#localeSel", "#sciChk"]) {
     $(id).addEventListener("change", readSettings);
   }
   document.addEventListener("keydown", onKey);
@@ -114,6 +124,11 @@ function readSettings() {
   settings.mode = $("#modeSel").value;
   settings.soundType = $("#soundTypeSel").value;
   settings.photoSex = $("#photoSexSel").value;
+  settings.photoCount = $("#photoCountSel").value;
+  settings.clipSec = +$("#clipSel").value;
+  settings.recsPerSpecies = +$("#recsSel").value;
+  settings.sayWhen = $("#saySel").value;
+  settings.saySci = $("#saySciChk").checked;
   syncSoundField();
   settings.nOptions = +$("#nOptSel").value;
   settings.distractors = $("#distSel").value;
@@ -466,8 +481,12 @@ function filterFamilies() {
 }
 
 function syncSoundField() {
-  $("#soundTypeField").hidden = $("#modeSel").value === "photo";
-  $("#photoSexField").hidden = $("#modeSel").value === "audio";
+  const m = $("#modeSel").value;
+  $("#soundTypeField").hidden = m === "photo";
+  $("#photoSexField").hidden = $("#photoCountField").hidden = m === "audio" || m === "listen";
+  $$(".quiz-only").forEach((e) => { e.hidden = m === "listen"; });
+  $$(".listen-only").forEach((e) => { e.hidden = m !== "listen"; });
+  $("#startBtn").textContent = m === "listen" ? "Start listening" : "Start quiz";
 }
 
 /** Sex shown in a photo, from eBird's label ("Male", "Female/immature", "Adult male" …). */
@@ -556,33 +575,41 @@ async function makeQuestion() {
     const options = shuffle([target, ...pickDistractors(target, settings.nOptions - 1)]);
     if (kind === "photo") { const img = new Image(); img.src = photoUrl(asset.id); }
     if (media.photos[0]) { const th = new Image(); th.src = photoUrl(media.photos[0].id, 320); }   // picture for the answer box
-    return { target, kind, asset, options };
+    // "All the species' photos": the drawn photo first, then the others in random order, to swipe through
+    const photos = kind === "photo" && settings.photoCount === "all" && list.length > 1
+      ? [asset, ...shuffle(list.filter((a) => a !== asset))] : null;
+    return { target, kind, asset, options, photos };
   }
   throw new Error("Couldn't find enough media for these species. Try a larger list or a different quiz type.");
 }
 
 // ---------- quiz flow ----------
 function show(screen) {
-  for (const s of ["setup", "quiz", "results"]) $("#" + s).hidden = s !== screen;
+  for (const s of ["setup", "quiz", "results", "listen"]) $("#" + s).hidden = s !== screen;
+  if (screen !== "listen") stopListening();
   $("#hud").hidden = screen !== "quiz";
   $("#progressWrap").hidden = screen !== "quiz";
   if (screen !== "quiz") stopAudio();
   window.scrollTo(0, 0);
 }
 
+/** Names in the chosen language (the pool keeps the language it was loaded in). */
+async function ensurePoolLocale() {
+  if (pool.locale === settings.locale) return;
+  try {
+    const taxa = await taxonomyFor(pool.species.map((s) => s.code), settings.locale);
+    const byCode = new Map(taxa.map((t) => [t.speciesCode, t]));
+    pool.species = pool.species.map((s) => (byCode.has(s.code) ? toSpecies(byCode.get(s.code)) : s));
+    pool.locale = settings.locale;
+    await savePool();
+  } catch (e) { console.warn("Could not translate names", e); }
+}
+
 async function startQuiz(onlyCodes = null) {
   readSettings();
   if (!pool) return;
   if (!(await ensureAccess())) { show("setup"); return; }
-  if (pool.locale !== settings.locale) {
-    try {
-      const taxa = await taxonomyFor(pool.species.map((s) => s.code), settings.locale);
-      const byCode = new Map(taxa.map((t) => [t.speciesCode, t]));
-      pool.species = pool.species.map((s) => (byCode.has(s.code) ? toSpecies(byCode.get(s.code)) : s));
-      pool.locale = settings.locale;
-      await savePool();
-    } catch (e) { console.warn("Could not translate names", e); }
-  }
+  await ensurePoolLocale();
   noMedia.photo.clear(); noMedia.audio.clear();
   const act = activeSpecies();
   const targets = onlyCodes ? pool.species.filter((s) => onlyCodes.includes(s.code)) : act;
@@ -634,10 +661,16 @@ async function nextQuestion() {
 
 function renderQuestion(q) {
   const credit = `${q.kind === "photo" ? "Photo" : "Recording"}: ${q.asset.credit || "unknown"} · Macaulay Library`;
-  // eBird adds subspecies groups in parentheses ("Adult (Northern)"), which can give the answer away
-  const lbl = assetLabel(q.asset, settings.locale).replace(/\s*\([^)]*\)/g, "").trim();
-  $("#prompt").innerHTML = `Which bird is this? ${lbl ? `<span class="chip">${esc(lbl)}</span>` : ""}`;
-  if (q.kind === "photo") {
+  $("#prompt").innerHTML = `Which bird is this? ${chipFor(q.asset)}`;
+  if (q.kind === "photo" && q.photos) {
+    $("#media").innerHTML = `
+      <div class="carousel">
+        <div class="car-track">${q.photos.map((a, i) => `<img class="photo" src="${photoUrl(a.id)}" alt="Bird to identify, photo ${i + 1}" draggable="false">`).join("")}</div>
+        <button class="car-nav prev" aria-label="Previous photo">‹</button>
+        <button class="car-nav next" aria-label="Next photo">›</button>
+        <div class="car-count"></div>
+      </div>`;
+  } else if (q.kind === "photo") {
     $("#media").innerHTML = `<img class="photo" src="${photoUrl(q.asset.id)}" alt="Bird to identify">`;
   } else {
     $("#media").innerHTML = `
@@ -669,12 +702,40 @@ function renderQuestion(q) {
     aud.play().catch(() => {});
   }
   $("#credit").textContent = credit;
+  if (q.photos) setupCarousel(q.photos);
   $("#options").innerHTML = q.options.map((s, i) => `
     <button class="opt" data-code="${esc(s.code)}">
       <span class="num">${i + 1}</span>
       <span class="nm"><span class="com">${esc(s.comName)}</span>${settings.showSci ? `<span class="sci">${esc(s.sciName)}</span>` : ""}</span>
     </button>`).join("");
   $$(".opt").forEach((b) => b.addEventListener("click", () => answer(b.dataset.code)));
+}
+
+/** eBird's label as a chip. Subspecies groups in parentheses ("Adult (Northern)") can give the answer away, so they go. */
+function chipFor(asset) {
+  const lbl = asset ? assetLabel(asset, settings.locale).replace(/\s*\([^)]*\)/g, "").trim() : "";
+  return lbl ? `<span class="chip">${esc(lbl)}</span>` : "";
+}
+
+let carouselGo = null;   // move the photo strip by +1 / -1 (arrow keys)
+function setupCarousel(photos) {
+  const track = $(".car-track"), count = $(".car-count");
+  const prev = $(".car-nav.prev"), next = $(".car-nav.next");
+  let cur = -1;
+  const update = () => {
+    const i = Math.max(0, Math.min(photos.length - 1, Math.round(track.scrollLeft / (track.clientWidth || 1))));
+    if (i === cur) return;
+    cur = i;
+    count.textContent = `${i + 1} / ${photos.length}`;
+    prev.disabled = i === 0; next.disabled = i === photos.length - 1;
+    $("#prompt").innerHTML = `Which bird is this? ${chipFor(photos[i])}`;
+    $("#credit").textContent = `Photo: ${photos[i].credit || "unknown"} · Macaulay Library`;
+  };
+  carouselGo = (d) => track.scrollTo({ left: (cur + d) * track.clientWidth, behavior: "smooth" });
+  track.addEventListener("scroll", () => requestAnimationFrame(update), { passive: true });
+  prev.onclick = () => carouselGo(-1);
+  next.onclick = () => carouselGo(1);
+  update();
 }
 
 function answer(code) {
@@ -800,7 +861,18 @@ async function endQuiz() {
 }
 
 function onKey(e) {
-  if ($("#quiz").hidden || e.target.matches("input, textarea, select")) return;
+  if (e.target.matches("input, textarea, select")) return;
+  if (!$("#listen").hidden) {
+    if (e.key === " ") { e.preventDefault(); toggleListenPause(); }
+    else if (e.key === "ArrowRight") skipListen(1);
+    else if (e.key === "ArrowLeft") skipListen(-1);
+    else if (e.key === "Escape") show("setup");
+    return;
+  }
+  if ($("#quiz").hidden) return;
+  if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && session.current?.photos && carouselGo) {
+    e.preventDefault(); carouselGo(e.key === "ArrowRight" ? 1 : -1); return;
+  }
   if (/^[1-6]$/.test(e.key) && !session.answered) {
     const b = $$(".opt")[+e.key - 1]; if (b) b.click();
   } else if ((e.key === "Enter" || e.key === " ") && session.answered && !$("#nextBtn").hidden) {
@@ -811,6 +883,214 @@ function onKey(e) {
   } else if (e.key.toLowerCase() === "r") {
     const a = $("#aud"); if (a) { a.currentTime = 0; a.play().catch(() => {}); }
   }
+}
+
+// ---------- listen mode: no quiz, plays each species and says its name ----------
+// Voices to try for each name language, best first.
+const SPEECH_LANGS = {
+  en: ["en-US", "en-GB", "en"], es_CR: ["es-CR", "es-MX", "es-US", "es-419", "es"], es: ["es-ES", "es"],
+  es_MX: ["es-MX", "es-US", "es-419", "es"], pt_BR: ["pt-BR", "pt"], fr: ["fr-FR", "fr"], de: ["de-DE", "de"],
+};
+const listen = { on: false, order: [], idx: 0, token: 0, paused: false, phase: "", skipped: 0, wake: null, shownRec: null };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function startListening() {
+  readSettings();
+  if (!pool) return;
+  if (!(await ensureAccess())) { show("setup"); return; }
+  await ensurePoolLocale();
+  const act = activeSpecies();
+  if (!act.length) return;
+  show("listen");
+  Object.assign(listen, { on: true, order: shuffle(act), idx: 0, paused: false, skipped: 0, shownRec: null });
+  $("#lStatus").textContent = window.speechSynthesis ? "" : "This browser can't speak, so names are only shown on screen.";
+  window.speechSynthesis?.getVoices();   // starts loading the voice list
+  setPauseUi();
+  keepAwake(true);
+  setupMediaSession();
+  playListenItem(0);
+}
+
+function stopListening() {
+  if (!listen.on) return;
+  listen.on = false; listen.token++;
+  window.speechSynthesis?.cancel();
+  const a = $("#lAud"); a.pause(); a.removeAttribute("src"); a.load();
+  keepAwake(false);
+  if (navigator.mediaSession) { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = "none"; }
+}
+
+function skipListen(d) {
+  if (!listen.on) return;
+  listen.paused = false; setPauseUi();
+  playListenItem(listen.idx + d);
+}
+
+function toggleListenPause(force) {
+  if (!listen.on) return;
+  listen.paused = force ?? !listen.paused;
+  const a = $("#lAud");
+  if (listen.paused) { a.pause(); window.speechSynthesis?.cancel(); }   // a name cut off is said again on resume
+  else if (listen.phase === "audio") a.play().catch(() => {});
+  setPauseUi();
+}
+
+function setPauseUi() {
+  const b = $("#lPauseBtn");
+  b.textContent = listen.paused ? "▶" : "❚❚";
+  b.setAttribute("aria-label", listen.paused ? "Play" : "Pause");
+  if (navigator.mediaSession) navigator.mediaSession.playbackState = listen.paused ? "paused" : "playing";
+}
+
+async function playListenItem(i) {
+  const my = ++listen.token;
+  const alive = () => listen.on && my === listen.token;
+  window.speechSynthesis?.cancel();
+  $("#lAud").pause();
+  if (i >= listen.order.length) { listen.order = shuffle(listen.order); i = 0; }   // next round, new order
+  if (i < 0) i = 0;
+  listen.idx = i;
+  const sp = listen.order[i];
+  renderListen(sp, null, false);
+  let media = null;
+  try { media = await getMedia(sp.code); } catch (e) { if (!e.notFound) console.warn(e); }
+  if (!alive()) return;
+  const recs = media ? shuffle(media.audio.filter(soundMatches)).slice(0, settings.recsPerSpecies || 1) : [];
+  if (!recs.length) {
+    if (++listen.skipped >= listen.order.length) { $("#lStatus").textContent = "None of these species has recordings that fit the sound filter."; return; }
+    return playListenItem(i + 1);
+  }
+  listen.skipped = 0;
+  const thumb = media.photos[0]?.id;
+  if (thumb) { const im = new Image(); im.src = photoUrl(thumb, 320); }
+  const early = settings.sayWhen === "both";
+  if (early) { renderListen(sp, recs[0], true, thumb, 0, recs.length); await sayName(sp, alive); await hold(600, alive); }
+  for (const [j, rec] of recs.entries()) {
+    if (!alive()) return;
+    renderListen(sp, rec, early, thumb, j, recs.length);
+    await playClip(rec, alive);
+    if (!alive()) return;
+    await hold(500, alive);
+    renderListen(sp, rec, true, thumb, j, recs.length);
+    await sayName(sp, alive);
+    await hold(1300, alive);
+  }
+  if (alive()) playListenItem(i + 1);
+}
+
+function renderListen(sp, rec, revealed, thumb, j = 0, total = 1) {
+  $("#lPrompt").innerHTML = `${revealed ? "" : "Which bird is this?"} ${chipFor(rec)}`;
+  $("#lCount").textContent = `Bird ${listen.idx + 1} of ${listen.order.length}${total > 1 ? ` · recording ${j + 1} of ${total}` : ""}`;
+  if (!rec) { $("#lSpecBox").innerHTML = `<div class="loading"><div class="spinner"></div><span>Loading from eBird…</span></div>`; listen.shownRec = null; }
+  else if (listen.shownRec !== rec.id) {
+    listen.shownRec = rec.id;
+    $("#lSpecBox").innerHTML = `<div id="lSpecSlot"></div>`;
+    showSpectrogram($("#lSpecSlot"), rec.id, $("#lAud"));
+  }
+  $("#lCredit").innerHTML = rec ? `Recording: ${esc(rec.credit || "unknown")} · <a href="${esc(rec.mlUrl)}" target="_blank" rel="noopener">${esc(rec.ml || "Macaulay Library")}</a>` : "";
+  $("#lName").innerHTML = revealed
+    ? `${thumb ? `<a class="reveal-thumb" href="${speciesUrl(sp.code)}" target="_blank" rel="noopener"><img src="${photoUrl(thumb, 320)}" alt=""></a>` : ""}
+       <div class="reveal-text"><strong class="l-name">${esc(sp.comName)}</strong><br><i>${esc(sp.sciName)}</i></div>`
+    : `<div class="reveal-text muted">Listen… the name comes after the sound.</div>`;
+  if (navigator.mediaSession && window.MediaMetadata) {
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: revealed ? sp.comName : "Which bird is this?",
+      artist: revealed ? sp.sciName : (rec ? assetLabel(rec, settings.locale) : ""),
+      album: "Bird ID Quiz",
+      artwork: revealed && thumb ? [{ src: photoUrl(thumb, 320), sizes: "320x240", type: "image/jpeg" }]
+        : [{ src: chrome.runtime.getURL("icons/icon128.png"), sizes: "128x128", type: "image/png" }],
+    });
+  }
+}
+
+/** Play one recording, up to the chosen length (fading out at the end). Resolves when done or skipped. */
+function playClip(rec, alive) {
+  listen.phase = "audio";
+  const a = $("#lAud");
+  const base = settings.volume ?? 1;
+  const limit = +settings.clipSec || 0;
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return; done = true;
+      clearInterval(t); a.onended = a.onerror = null; a.pause(); a.volume = base; resolve();
+    };
+    const t = setInterval(() => {
+      if (!alive()) return finish();
+      if (!limit) return;
+      const left = limit - a.currentTime;
+      if (left <= 0) finish();
+      else if (left < 1) a.volume = base * left;   // fade out over the last second
+    }, 100);
+    a.onended = finish;
+    a.onerror = finish;   // a recording that won't load is skipped
+    a.src = audioUrl(rec.id);
+    a.volume = base;
+    if (!listen.paused) a.play().catch(() => {});
+  });
+}
+
+/** Wait, not counting time spent paused. */
+async function hold(ms, alive) {
+  listen.phase = "wait";
+  while (ms > 0 && alive()) { await sleep(100); if (!listen.paused) ms -= 100; }
+}
+
+async function sayName(sp, alive) {
+  const text = settings.saySci && sp.sciName ? `${sp.comName}. ${sp.sciName}` : sp.comName;
+  for (let tries = 0; tries < 6 && alive(); tries++) {
+    listen.phase = "speak";
+    while (listen.paused && alive()) await sleep(150);
+    if (!alive()) return;
+    const r = await speakOnce(text);
+    if (!(r === "interrupted" && listen.paused)) return;   // said (or can't speak); if paused mid-name, say it again
+  }
+}
+
+function speakOnce(text) {
+  const ss = window.speechSynthesis;
+  if (!ss) return Promise.resolve("none");
+  return new Promise((resolve) => {
+    const u = new SpeechSynthesisUtterance(text);
+    const langs = SPEECH_LANGS[settings.locale] || ["en-US"];
+    u.lang = langs[0];
+    const voices = ss.getVoices();
+    const norm = (l) => l.replace("_", "-").toLowerCase();
+    for (const l of langs) {
+      const v = voices.find((x) => norm(x.lang) === l.toLowerCase()) || (l.length === 2 && voices.find((x) => norm(x.lang).startsWith(l + "-")));
+      if (v) { u.voice = v; u.lang = v.lang; break; }
+    }
+    u.rate = 0.95;
+    let done = false;
+    const end = (r) => { if (!done) { done = true; clearTimeout(t); resolve(r); } };
+    u.onend = () => end("done");
+    u.onerror = (e) => end(e.error === "interrupted" || e.error === "canceled" ? "interrupted" : "error");
+    const t = setTimeout(() => end("timeout"), 3000 + text.length * 150);   // some engines never report the end
+    ss.cancel();
+    ss.speak(u);
+  });
+}
+
+/** Keep the screen on while listening (in the car the page has to keep running). */
+async function keepAwake(on) {
+  try {
+    if (on && navigator.wakeLock && !listen.wake) {
+      listen.wake = await navigator.wakeLock.request("screen");
+      listen.wake.addEventListener("release", () => { listen.wake = null; });
+    } else if (!on && listen.wake) { const w = listen.wake; listen.wake = null; await w.release(); }
+  } catch (e) { console.warn("Screen wake lock not available", e); }
+}
+
+/** Car, headphone and lock-screen buttons. */
+function setupMediaSession() {
+  const ms = navigator.mediaSession;
+  if (!ms) return;
+  const on = (action, fn) => { try { ms.setActionHandler(action, fn); } catch {} };
+  on("play", () => toggleListenPause(false));
+  on("pause", () => toggleListenPause(true));
+  on("nexttrack", () => skipListen(1));
+  on("previoustrack", () => skipListen(-1));
+  on("stop", () => show("setup"));
 }
 
 init();

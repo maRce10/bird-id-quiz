@@ -850,12 +850,17 @@ async function endQuiz() {
     const media = mediaMem.get(m.target.code);
     const thumb = m.kind === "photo" ? m.asset.id : media?.photos?.[0]?.id;
     const chosen = m.options.find((o) => o.code === m.chosen);
+    // the recording that was missed (if any miss of this species was by sound), to listen to again
+    const heard = session.missed.find((x) => x.target.code === m.target.code && x.kind === "audio")?.asset;
     cards.push(`
-      <a class="missed" href="${speciesUrl(m.target.code)}" target="_blank" rel="noopener">
-        ${thumb ? `<img src="${photoUrl(thumb, 480)}" alt="">` : `<img alt="">`}
-        <div class="txt"><strong>${esc(m.target.comName)}</strong><br><i>${esc(m.target.sciName)}</i>
-        <div class="tag">${m.kind === "audio" ? "🔊 " : "📷 "}You said: ${esc(chosen?.comName || "?")}</div></div>
-      </a>`);
+      <div class="missed">
+        <a class="missed-link" href="${speciesUrl(m.target.code)}" target="_blank" rel="noopener">
+          ${thumb ? `<img src="${photoUrl(thumb, 480)}" alt="">` : `<img alt="">`}
+          <div class="txt"><strong>${esc(m.target.comName)}</strong><br><i>${esc(m.target.sciName)}</i>
+          <div class="tag">${m.kind === "audio" ? "🔊 " : "📷 "}You said: ${esc(chosen?.comName || "?")}</div></div>
+        </a>
+        ${heard ? `<div class="mini-aud-wrap">${chipFor(heard)}<audio class="mini-aud" controls preload="none" src="${audioUrl(heard.id)}"></audio></div>` : ""}
+      </div>`);
   }
   $("#missedList").innerHTML = cards.join("");
 }

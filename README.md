@@ -5,8 +5,8 @@ curated photos and recordings shown on each [eBird](https://ebird.org) species p
 [Macaulay Library](https://www.macaulaylibrary.org/) at the Cornell Lab of Ornithology).
 
 - **Photo, sound, or mixed quizzes** with 3–6 answer choices; wrong answers can come from the same family.
-- **Songs, calls, or both**, labelled the way eBird labels them ("Dawn song", "Flight calls" …),
-  with a scrollable spectrogram that follows the sound.
+- **Males, females, or both** in photos, and **songs, calls, or both** in recordings, labelled the way eBird
+  labels them ("Female", "Dawn song", "Flight calls" …). Recordings come with a scrollable spectrogram.
 - **Choose what to study:** an eBird region or hotspot, a place name or coordinates (birds reported nearby,
   or a nearby hotspot's list), or your own list of species. Then narrow it down by family or single species.
 - **Names in several languages**, including Costa Rican Spanish.

@@ -21,7 +21,7 @@ const MEDIA_VERSION = 2;   // bump when the cached media format changes
 // ---------- state ----------
 const settings = {
   source: "region", region: "", listText: "",
-  mode: "photo", soundType: "all", nOptions: 4, distractors: "family", length: 20,
+  mode: "photo", soundType: "all", photoSex: "all", nOptions: 4, distractors: "family", length: 20,
   locale: "en", showSci: true, excludedSpecies: [], excludedFamilies: [],
   place: null, placeKind: "recent", radius: 10, hotspot: "",
 };
@@ -72,6 +72,7 @@ async function init() {
   $("#listInput").value = settings.listText;
   $("#modeSel").value = settings.mode;
   $("#soundTypeSel").value = settings.soundType;
+  $("#photoSexSel").value = settings.photoSex || "all";
   syncSoundField();
   $("#nOptSel").value = String(settings.nOptions);
   $("#distSel").value = settings.distractors;
@@ -95,7 +96,7 @@ async function init() {
   $("#againBtn").addEventListener("click", () => startQuiz());
   $("#missedBtn").addEventListener("click", () => startQuiz(session.missed.map((m) => m.target.code)));
   $("#setupBtn").addEventListener("click", () => show("setup"));
-  for (const id of ["#modeSel", "#soundTypeSel", "#nOptSel", "#distSel", "#lenSel", "#localeSel", "#sciChk"]) {
+  for (const id of ["#modeSel", "#soundTypeSel", "#photoSexSel", "#nOptSel", "#distSel", "#lenSel", "#localeSel", "#sciChk"]) {
     $(id).addEventListener("change", readSettings);
   }
   document.addEventListener("keydown", onKey);
@@ -112,6 +113,7 @@ function setSource(src) {
 function readSettings() {
   settings.mode = $("#modeSel").value;
   settings.soundType = $("#soundTypeSel").value;
+  settings.photoSex = $("#photoSexSel").value;
   syncSoundField();
   settings.nOptions = +$("#nOptSel").value;
   settings.distractors = $("#distSel").value;
@@ -456,6 +458,24 @@ function filterFamilies() {
 
 function syncSoundField() {
   $("#soundTypeField").hidden = $("#modeSel").value === "photo";
+  $("#photoSexField").hidden = $("#modeSel").value === "audio";
+}
+
+/** Sex shown in a photo, from eBird's label ("Male", "Female/immature", "Adult male" …). */
+function photoSex(a) {
+  const t = (a.titles?.en || a.title || "").toLowerCase();
+  const f = /\bfemales?\b/.test(t), m = /\bmales?\b/.test(t);
+  return f && m ? "both" : f ? "female" : m ? "male" : "";
+}
+
+/** Photos that fit the chosen sex. Species whose photos carry no sex label at all
+ *  (usually because males and females look alike) keep all their photos. */
+function photosFor(media) {
+  const want = settings.photoSex || "all";
+  if (want === "all") return media.photos;
+  const sexed = media.photos.filter((a) => photoSex(a));
+  if (!sexed.length) return media.photos;
+  return sexed.filter((a) => { const s = photoSex(a); return s === want || s === "both"; });
 }
 
 /** Does a recording fit the chosen sound filter? "both" (song and calls) fits either. */
@@ -511,14 +531,14 @@ async function makeQuestion() {
     if (!cands.length) cands = usable;
     if (!cands.length) {
       if (settings.mode === "mixed" && session.targets.some((s) => !noMedia.photo.has(s.code) || !noMedia.audio.has(s.code))) continue;
-      const what = kind === "photo" ? "photos" : { song: "song recordings", call: "call recordings" }[settings.soundType] || "recordings";
+      const what = kind === "photo" ? ({ male: "photos of males", female: "photos of females" }[settings.photoSex] || "photos") : { song: "song recordings", call: "call recordings" }[settings.soundType] || "recordings";
       throw new Error(`None of the selected species has ${what} on its eBird page.`);
     }
     const target = weightedPick(cands, kind);
     let media;
     try { media = await getMedia(target.code); }
     catch (e) { if (e.notFound) { noMedia.photo.add(target.code); noMedia.audio.add(target.code); continue; } throw e; }
-    const list = kind === "photo" ? media.photos : media.audio.filter(soundMatches);
+    const list = kind === "photo" ? photosFor(media) : media.audio.filter(soundMatches);
     if (!list.length) { noMedia[kind].add(target.code); continue; }
     const asset = pick(list);
     const options = shuffle([target, ...pickDistractors(target, settings.nOptions - 1)]);
@@ -602,12 +622,12 @@ async function nextQuestion() {
 
 function renderQuestion(q) {
   const credit = `${q.kind === "photo" ? "Photo" : "Recording"}: ${q.asset.credit || "unknown"} · Macaulay Library`;
+  // eBird adds subspecies groups in parentheses ("Adult (Northern)"), which can give the answer away
+  const lbl = assetLabel(q.asset, settings.locale).replace(/\s*\([^)]*\)/g, "").trim();
+  $("#prompt").innerHTML = `Which bird is this? ${lbl ? `<span class="chip">${esc(lbl)}</span>` : ""}`;
   if (q.kind === "photo") {
-    $("#prompt").textContent = "Which bird is this?";
     $("#media").innerHTML = `<img class="photo" src="${photoUrl(q.asset.id)}" alt="Bird to identify">`;
   } else {
-    const lbl = assetLabel(q.asset, settings.locale);
-    $("#prompt").innerHTML = `Which bird is this? ${lbl ? `<span class="chip">${esc(lbl)}</span>` : ""}`;
     $("#media").innerHTML = `
       <div class="audio-box">
         <audio id="aud" preload="auto" src="${audioUrl(q.asset.id)}"></audio>

@@ -29,11 +29,13 @@ Mozilla (free, and it can stay unlisted): see [Firefox Extension Workshop](https
 
 ## Install on Android (Firefox Nightly)
 Firefox Nightly can install unsigned extensions:
-1. Install **Firefox Nightly** from the Play Store.
-2. Type `about:config` in the address bar, find `xpinstall.signatures.required`, and set it to **false**.
-3. Settings → About Firefox Nightly → tap the logo 5 times. Back in Settings, tap **Install extension from file**
-   and pick the zip of this repository.
-4. Open ⋮ → Extensions → **Bird ID Quiz**. If the quiz shows **Allow access**, tap it.
+1. On the phone, download `bird_id_quiz-x.y.z.xpi` from the latest [release](../../releases).
+   (GitHub's green **Download ZIP** button won't work here: it puts the files inside an extra folder.)
+2. Install **Firefox Nightly** from the Play Store.
+3. Type `about:config` in the address bar, find `xpinstall.signatures.required`, and set it to **false**.
+4. Settings → About Firefox Nightly → tap the logo 5 times. Back in Settings, tap **Install extension from file**
+   and pick the `.xpi` you downloaded.
+5. Open ⋮ → Extensions → **Bird ID Quiz**. If the quiz shows **Allow access**, tap it.
 
 ## Use
 1. Open [ebird.org](https://ebird.org) once in the same browser, so its bot check has passed.

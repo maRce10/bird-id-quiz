@@ -1,5 +1,5 @@
 import {
-  ebirdHtml, parseSpeciesPage, parseRegionList, taxonomyFor, fullTaxonomy,
+  ebirdHtml, parseSpeciesPage, speciesDescription, parseRegionList, taxonomyFor, fullTaxonomy,
   hotspotsNear, recentSpeciesNear, geocode, parseCoords, birdListPath, parseListCodes,
   photoUrl, audioUrl, spectrogramUrl, speciesUrl, assetLabel, barchartPath, parseBarchart, cleanTitle,
 } from "./ebird.js";
@@ -635,7 +635,7 @@ async function loadMedia(code) {
   const cached = await store.get("m_" + code, null);
   if (cached && cached.v === MEDIA_VERSION && Date.now() - cached.t < MEDIA_TTL) { mediaMem.set(code, cached); return cached; }
   const parsed = parseSpeciesPage(await ebirdHtml(`/species/${code}`), code);
-  const rec = { v: MEDIA_VERSION, t: Date.now(), photos: parsed.photos, audio: parsed.audio };
+  const rec = { v: MEDIA_VERSION, t: Date.now(), photos: parsed.photos, audio: parsed.audio, desc: parsed.desc };
   mediaMem.set(code, rec);
   store.set("m_" + code, rec);
   return rec;
@@ -917,12 +917,36 @@ function answer(code) {
     <div class="links">
       <a href="${speciesUrl(t.code)}" target="_blank" rel="noopener">eBird species page ↗</a>
       ${q.asset.mlUrl ? `<a href="${esc(q.asset.mlUrl)}" target="_blank" rel="noopener">${esc(q.asset.ml || "Macaulay Library")} ↗</a>` : ""}
-    </div></div>`;
+    </div>
+    <details class="more-info"${settings.moreInfoOpen ? " open" : ""}>
+      <summary>More info</summary>
+      <p class="more-body">${descHtml(mediaMem.get(t.code)?.desc)}</p>
+      <small class="muted">Identification text from <a href="${speciesUrl(t.code)}" target="_blank" rel="noopener">eBird</a></small>
+    </details></div>`;
+  const det = rv.querySelector(".more-info");
+  det.addEventListener("toggle", () => {
+    settings.moreInfoOpen = det.open; store.set("settings", settings);   // stays open (or closed) for the next answers
+    if (det.open) fillDescription(t.code, det.querySelector(".more-body"));
+  });
+  if (det.open) fillDescription(t.code, det.querySelector(".more-body"));
   rv.hidden = false;
   $("#nextBtn").hidden = false;
   $("#nextBtn").textContent = session.total && session.asked >= session.total ? "See results ›" : "Next ›";
   $("#nextBtn").focus();
   updateHud();
+}
+
+const descHtml = (d) => (d === undefined ? "Loading…" : d ? esc(d) : "eBird has no description for this species.");
+
+/** Species saved before descriptions were kept don't have one yet: read it from the species page once. */
+async function fillDescription(code, el) {
+  const m = mediaMem.get(code) || await getMedia(code).catch(() => null);
+  if (m && m.desc !== undefined) { el.innerHTML = descHtml(m.desc); return; }
+  try {
+    const desc = speciesDescription(await ebirdHtml(`/species/${code}`));
+    if (m) { m.desc = desc; store.set("m_" + code, m); }
+    if (el.isConnected) el.innerHTML = descHtml(desc);
+  } catch (e) { if (el.isConnected) el.textContent = "Couldn't load the description from eBird."; }
 }
 
 function updateHud() {

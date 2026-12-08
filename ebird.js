@@ -163,7 +163,17 @@ export function parseSpeciesPage(html, code) {
       .filter((g) => g.asset && g.asset.assetId)
       .sort((x, y) => (x.displayOrder || 0) - (y.displayOrder || 0))
       .map((g) => simplifyAsset(g, kind));
-  return { code, comName: com, photos: toList(photos, "photo"), audio: toList(audio, "audio") };
+  return { code, comName: com, photos: toList(photos, "photo"), audio: toList(audio, "audio"), desc: speciesDescription(html) };
+}
+
+/** The identification text on an eBird species page ("Drab, uniformly brown thrush…"), as plain text. */
+export function speciesDescription(html) {
+  let raw = "";
+  const i = html.indexOf('class="Species-identification-text"');
+  if (i >= 0) { const m = html.slice(i, i + 8000).match(/<p[^>]*>([\s\S]*?)<\/p>/); if (m) raw = m[1]; }
+  if (!raw) raw = (html.match(/<meta name="description" content="([^"]*)"/) || [])[1] || "";
+  // text only (DOMParser runs no scripts); shown later with escaping
+  return new DOMParser().parseFromString(`<p>${raw}</p>`, "text/html").body.textContent.replace(/\s+/g, " ").trim();
 }
 
 /** Parse a region bird list page into species codes. */

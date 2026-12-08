@@ -254,3 +254,10 @@ textarea { width: 100%; resize: vertical; }
 .rarity-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0 6px; }
 .rarity-row select { padding: 6px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; }
 .rarity-row small { flex-basis: 100%; }
+
+.more-info { margin-top: 8px; }
+.more-info summary { cursor: pointer; font-weight: 600; color: var(--accent); width: fit-content; list-style: none; }
+.more-info summary::-webkit-details-marker { display: none; }
+.more-info summary::before { content: "▸ "; }
+.more-info[open] summary::before { content: "▾ "; }
+.more-body { margin: 6px 0 4px; line-height: 1.5; }

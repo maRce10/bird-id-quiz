@@ -16,6 +16,7 @@ curated photos and recordings shown on each [eBird](https://ebird.org) species p
   labels them ("Female", "Dawn song", "Flight calls" …). Recordings come with a scrollable spectrogram.
 - **Choose what to study:** an eBird region, hotspot or checklist (or several), a place name or coordinates (birds reported nearby,
   or a nearby hotspot's list), or your own list of species. Then narrow it down by family or single species.
+- After each answer, **More info** opens eBird's identification text for the species.
 - **Names in several languages**, including Costa Rican Spanish.
 - Species you miss come up more often, and you can practise just the ones you missed.
 

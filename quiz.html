@@ -110,6 +110,18 @@
             <button class="link" id="famAll">All</button>
             <button class="link" id="famNone">None</button>
           </div>
+          <div class="rarity-row">
+            <label for="raritySel"><strong>How common</strong></label>
+            <select id="raritySel">
+              <option value="all">All species, rare ones too</option>
+              <option value="norare">Leave out rarities</option>
+              <option value="common">Common species only</option>
+              <option value="top50">The 50 most common</option>
+              <option value="top100">The 100 most common</option>
+              <option value="top200">The 200 most common</option>
+            </select>
+            <small class="muted" id="rarityNote"></small>
+          </div>
           <small class="muted">Tick a family to include all its species, or open it (▸) to choose single species. All / None apply to what the search shows.</small>
           <div id="familyList" class="family-list"></div>
         </div>

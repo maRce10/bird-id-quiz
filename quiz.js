@@ -21,7 +21,7 @@ const MEDIA_VERSION = 2;   // bump when the cached media format changes
 // ---------- state ----------
 const settings = {
   source: "region", region: "", listText: "",
-  mode: "photo", soundType: "all", photoSex: "all", photoCount: "one", clipSec: 20, listenMax: 0, listenOrder: "common", recsPerSpecies: 2, sayWhen: "after", saySci: false, nOptions: 4, distractors: "family", length: 20,
+  mode: "photo", soundType: "all", photoSex: "all", photoCount: "one", clipSec: 20, listenMax: 0, listenOrder: "common", rarity: "all", recsPerSpecies: 2, sayWhen: "after", saySci: false, nOptions: 4, distractors: "family", length: 20,
   locale: "en", showSci: true, excludedSpecies: [], excludedFamilies: [],
   place: null, placeKind: "recent", radius: 10, hotspot: "",
 };
@@ -93,6 +93,8 @@ async function init() {
   if (pool) showPool();
   renderLiked();
   $$("[data-pick]").forEach((b) => b.addEventListener("click", pickOnEbird));
+  $("#raritySel").value = settings.rarity || "all";
+  $("#raritySel").addEventListener("change", () => { settings.rarity = $("#raritySel").value; store.set("settings", settings); refreshRarity(); });
   chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.pickedList?.newValue) usePickedList(); });
   usePickedList();   // a list picked while the quiz was closed
 
@@ -432,7 +434,7 @@ function showPool(extra = "") {
     store.set("settings", settings);
   }
   const fams = new Map();
-  for (const s of pool.species) {
+  for (const s of shownSpecies()) {
     const f = fams.get(s.family) || { order: s.taxonOrder, species: [] };
     f.species.push(s); f.order = Math.min(f.order, s.taxonOrder); fams.set(s.family, f);
   }
@@ -468,6 +470,51 @@ function showPool(extra = "") {
   $("#familyBox").hidden = pool.species.length < 2;
   syncFamRows();
   updatePoolStatus(extra);
+  if (rarity.pool !== pool) refreshRarity();   // a newly loaded list: find how common its species are
+}
+
+// ---------- how common: leave out rare species (eBird bar-chart frequency) ----------
+const rarity = { pool: null, freq: null, keep: null };   // keep: Set of codes the filter keeps (null = all)
+const shownSpecies = () => (pool ? (rarity.keep ? pool.species.filter((s) => rarity.keep.has(s.code)) : pool.species) : []);
+
+/** Which species each "How common" choice keeps. Species the bar chart doesn't list are kept. */
+function rarityKeep(choice, freq) {
+  if (!freq || choice === "all") return null;
+  const known = pool.species.filter((s) => freq.has(s.code));
+  const unknown = pool.species.filter((s) => !freq.has(s.code)).map((s) => s.code);
+  const score = (s) => freq.get(s.code);
+  let keep;
+  if (choice === "norare") keep = known.filter((s) => score(s) >= 0.5);       // present much of the year, or often
+  else if (choice === "common") keep = known.filter((s) => score(s) >= 2);
+  else keep = known.slice().sort((a, b) => score(b) - score(a)).slice(0, +choice.slice(3));
+  return new Set([...keep.map((s) => s.code), ...unknown]);
+}
+
+async function refreshRarity() {
+  const sel = $("#raritySel"), note = $("#rarityNote");
+  const forPool = pool;
+  if (!forPool) return;
+  if (rarity.pool !== forPool) {
+    rarity.pool = forPool; rarity.freq = null; rarity.keep = null;
+    for (const o of sel.options) o.textContent = o.textContent.replace(/ \(\d+ species\)$/, "");
+    if (!forPool.freqRegions?.length) {
+      sel.disabled = true; sel.value = "all";
+      note.textContent = "Needs an eBird region, hotspot or checklist (eBird's bar charts say how common each species is).";
+      return showPool();
+    }
+    sel.disabled = false;
+    note.textContent = "Getting how common each species is from eBird…";
+    const freq = await commonness().catch(() => null);
+    if (pool !== forPool) return;   // another list was loaded meanwhile
+    rarity.freq = freq;
+    if (!freq) { note.textContent = "eBird's bar chart for this place didn't load, so all species are kept."; sel.disabled = true; return; }
+    for (const o of sel.options) if (o.value !== "all") o.textContent += ` (${rarityKeep(o.value, freq).size} species)`;
+    sel.options[0].textContent = `All species, rare ones too (${pool.species.length} species)`;
+    note.textContent = "From eBird's bar charts: how often each species is reported, through the year.";
+  }
+  sel.value = settings.rarity || "all";
+  rarity.keep = rarityKeep(sel.value, rarity.freq);
+  showPool();
 }
 
 function setExpanded(fam, open) {
@@ -491,18 +538,22 @@ function syncFamRows() {
 
 function activeSpecies() {
   const excl = new Set(settings.excludedSpecies || []);
-  return pool ? pool.species.filter((s) => !excl.has(s.code)) : [];
+  return shownSpecies().filter((s) => !excl.has(s.code));
 }
 
 function updatePoolStatus(extra = "") {
   const n = activeSpecies().length;
-  status(`${pool.label}: ${n} of ${pool.species.length} species selected.` + (extra ? " " + extra : ""), n >= 2 ? "ok" : "err");
+  const shown = shownSpecies().length, out = pool.species.length - shown;
+  status(`${pool.label}: ${n} of ${shown} species selected` + (out ? ` (${out} rarer species left out)` : "") + "." + (extra ? " " + extra : ""), n >= 2 ? "ok" : "err");
   $("#startBtn").disabled = n < 2;
   $("#startHint").textContent = n < 2 ? "Select at least 2 species." : "";
 }
 
 function onSelectionChange() {
-  settings.excludedSpecies = $$("#familyList .spcb").filter((c) => !c.checked).map((c) => c.value);
+  // keep earlier choices for species the rarity filter is hiding right now
+  const shown = new Set(shownSpecies().map((s) => s.code));
+  settings.excludedSpecies = [...(settings.excludedSpecies || []).filter((c) => !shown.has(c)),
+    ...$$("#familyList .spcb").filter((c) => !c.checked).map((c) => c.value)];
   store.set("settings", settings);
   syncFamRows();
   updatePoolStatus();

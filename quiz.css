@@ -250,3 +250,7 @@ textarea { width: 100%; resize: vertical; }
 .listen-name:has(.tell-btn) { padding: 6px; border-left-color: var(--line); }
 
 .pick-btn { margin-top: 8px; }
+
+.rarity-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0 6px; }
+.rarity-row select { padding: 6px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; }
+.rarity-row small { flex-basis: 100%; }

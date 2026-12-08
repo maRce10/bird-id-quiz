@@ -77,7 +77,8 @@ Firefox Nightly can install unsigned extensions:
    - **My own list:** eBird species codes, species-page links, or exact English or scientific names.
    - **Pick a list on eBird:** opens your eBird checklists in a normal tab. Open any checklist, your life list, or a
      hotspot or region bird list, and tap **Use this list in Bird ID Quiz** in the bar at the top of the page.
-3. Optionally narrow the list by family or species, choose the quiz type and language, and start.
+3. Optionally leave out rare species (using eBird's bar-chart frequency: drop rarities, keep only common species, or
+   the 50–200 most common), narrow the list by family or species, choose the quiz type and language, and start.
 
 Keys: `1`–`6` answer · `Enter` next · `Space` play/pause · `R` replay the sound · `←` `→` other photos.
 In *Listen and learn*: `Space` pause · `Enter` tell me now · `←` `→` previous / next bird · `L` like · `Esc` stop.

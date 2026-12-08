@@ -19,9 +19,22 @@ curated photos and recordings shown on each [eBird](https://ebird.org) species p
 | Android phone or tablet | Firefox Nightly only (Chrome for Android doesn't support extensions) |
 | iPhone / iPad | Not supported (iOS browsers can't install this kind of extension) |
 
+## Download
+Get the files from the latest [release](../../releases/latest) (they are also in the [`dist/`](dist) folder):
+
+| Where | File |
+|---|---|
+| Android phone or tablet (Firefox Nightly) | `bird_id_quiz-x.y.z.xpi` |
+| Computer, Chrome / Edge / Brave | `bird_id_quiz-x.y.z.zip`: unzip it, then *Load unpacked* |
+| Computer, Firefox | `bird_id_quiz-x.y.z.xpi`, as a temporary add-on |
+| iPhone / iPad | Not supported |
+
+Don't use GitHub's green **Code → Download ZIP** for Android: it puts the files inside an extra folder,
+which Firefox won't accept. Step-by-step instructions follow.
+
 ## Install on a computer (Chrome, Edge, Brave)
-1. **Download** this repository: green **Code** button → **Download ZIP** (or the zip from the latest
-   [release](../../releases)). Unzip it somewhere you'll keep it.
+1. **Download** `bird_id_quiz-x.y.z.zip` from the latest [release](../../releases/latest) and unzip it into a
+   folder you'll keep.
 2. Open `chrome://extensions` (or `edge://extensions`, `brave://extensions`) and turn on **Developer mode**.
 3. Click **Load unpacked** and choose the unzipped folder (the one that contains `manifest.json`).
 4. Pin **Bird ID Quiz** from the puzzle-piece menu, then click its icon to open the quiz.
@@ -30,14 +43,14 @@ To update later, download the new version, replace the folder's contents, and cl
 on the extension's card in `chrome://extensions`.
 
 ## Install on a computer (Firefox)
-Open `about:debugging` → **This Firefox** → **Load Temporary Add-on…** → pick `manifest.json`.
+Open `about:debugging` → **This Firefox** → **Load Temporary Add-on…** → pick `bird_id_quiz-x.y.z.xpi`
+(or `manifest.json` in an unzipped copy).
 Firefox removes temporary add-ons when it closes. For a permanent install, the add-on has to be signed by
 Mozilla (free, and it can stay unlisted): see [Firefox Extension Workshop](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/).
 
 ## Install on Android (Firefox Nightly)
 Firefox Nightly can install unsigned extensions:
-1. On the phone, download `bird_id_quiz-x.y.z.xpi` from the latest [release](../../releases).
-   (GitHub's green **Download ZIP** button won't work here: it puts the files inside an extra folder.)
+1. On the phone, download `bird_id_quiz-x.y.z.xpi` from the latest [release](../../releases/latest).
 2. Install **Firefox Nightly** from the Play Store.
 3. Type `about:config` in the address bar, find `xpinstall.signatures.required`, and set it to **false**.
 4. Settings → About Firefox Nightly → tap the logo 5 times. Back in Settings, tap **Install extension from file**
@@ -71,6 +84,8 @@ Keys: `1`–`6` answer · `Enter` next · `Space` play/pause · `R` replay the s
 - `background.js`: opens the quiz when you click the icon
 - `ebird.js`: reads eBird pages and the eBird API, and parses the embedded `photoAssetsJson` / `audioAssetsJson`
 - `quiz.html`, `quiz.css`, `quiz.js`: the quiz
+- `build.sh`: builds the installable `.zip` and `.xpi` into `dist/` (needs Node.js)
+- `dist/`: the built packages
 
 ## Media rights
 This project is not affiliated with or endorsed by eBird or the Cornell Lab of Ornithology. The photos and

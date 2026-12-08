@@ -1,7 +1,7 @@
 import {
   ebirdHtml, parseSpeciesPage, parseRegionList, taxonomyFor, fullTaxonomy,
   hotspotsNear, recentSpeciesNear, geocode, parseCoords, birdListPath, parseListCodes,
-  photoUrl, audioUrl, spectrogramUrl, speciesUrl, assetLabel,
+  photoUrl, audioUrl, spectrogramUrl, speciesUrl, assetLabel, barchartPath, parseBarchart,
 } from "./ebird.js";
 
 const $ = (s) => document.querySelector(s);
@@ -21,7 +21,7 @@ const MEDIA_VERSION = 2;   // bump when the cached media format changes
 // ---------- state ----------
 const settings = {
   source: "region", region: "", listText: "",
-  mode: "photo", soundType: "all", photoSex: "all", photoCount: "one", clipSec: 20, listenMax: 0, recsPerSpecies: 2, sayWhen: "after", saySci: false, nOptions: 4, distractors: "family", length: 20,
+  mode: "photo", soundType: "all", photoSex: "all", photoCount: "one", clipSec: 20, listenMax: 0, listenOrder: "common", recsPerSpecies: 2, sayWhen: "after", saySci: false, nOptions: 4, distractors: "family", length: 20,
   locale: "en", showSci: true, excludedSpecies: [], excludedFamilies: [],
   place: null, placeKind: "recent", radius: 10, hotspot: "",
 };
@@ -78,6 +78,7 @@ async function init() {
   $("#photoCountSel").value = settings.photoCount || "one";
   $("#clipSel").value = String(settings.clipSec ?? 20);
   $("#listenMaxSel").value = String(settings.listenMax || 0);
+  $("#listenOrderSel").value = settings.listenOrder || "common";
   $("#recsSel").value = String(settings.recsPerSpecies || 2);
   $("#saySel").value = settings.sayWhen || "after";
   $("#saySciChk").checked = !!settings.saySci;
@@ -123,7 +124,7 @@ async function init() {
     if (d) toggleLike(d.asset, d.sp);
   });
   $("#setupBtn").addEventListener("click", () => show("setup"));
-  for (const id of ["#modeSel", "#soundTypeSel", "#photoSexSel", "#photoCountSel", "#clipSel", "#listenMaxSel", "#recsSel", "#saySel", "#saySciChk", "#nOptSel", "#distSel", "#lenSel", "#localeSel", "#sciChk"]) {
+  for (const id of ["#modeSel", "#soundTypeSel", "#photoSexSel", "#photoCountSel", "#clipSel", "#listenOrderSel", "#listenMaxSel", "#recsSel", "#saySel", "#saySciChk", "#nOptSel", "#distSel", "#lenSel", "#localeSel", "#sciChk"]) {
     $(id).addEventListener("change", readSettings);
   }
   document.addEventListener("keydown", onKey);
@@ -144,6 +145,7 @@ function readSettings() {
   settings.photoCount = $("#photoCountSel").value;
   settings.clipSec = +$("#clipSel").value;
   settings.listenMax = +$("#listenMaxSel").value;
+  settings.listenOrder = $("#listenOrderSel").value;
   settings.recsPerSpecies = +$("#recsSel").value;
   settings.sayWhen = $("#saySel").value;
   settings.saySci = $("#saySciChk").checked;
@@ -178,17 +180,19 @@ async function loadRegion() {
   }
   const btn = $("#loadRegionBtn"); btn.disabled = true;
   try {
-    const all = new Set(), titles = [];
+    const all = new Set(), titles = [], places = [];
     for (const [i, code] of lists.entries()) {
       const kind = code.startsWith("S") ? "checklist" : "bird list";
       status(`Reading the eBird ${kind} ${code}${lists.length > 1 ? ` (${i + 1} of ${lists.length})` : ""}…`);
-      const { title, codes } = parseRegionList(await ebirdHtml(birdListPath(code)));
+      const { title, codes, place } = parseRegionList(await ebirdHtml(birdListPath(code)));
+      const fq = code.startsWith("S") ? place : code;
+      if (fq && !places.includes(fq)) places.push(fq);
       if (!codes.length) throw new Error(`No species found in ${code}. Check it, and that you can open ebird.org${birdListPath(code)}.`);
       codes.forEach((c) => all.add(c)); titles.push(title || code);
     }
     status(`Found ${all.size} taxa. Getting names…`);
     const label = lists.length === 1 ? titles[0] : `${lists.length} eBird lists: ${[...new Set(titles)].join(" · ")}`;
-    pool = { label, locale: settings.locale, species: await speciesFromCodes([...all]) };
+    pool = { label, locale: settings.locale, species: await speciesFromCodes([...all]), freqRegions: places };
     settings.excludedSpecies = [];
     await savePool();
     showPool();
@@ -316,7 +320,7 @@ async function loadPlace() {
   if (!(await ensureAccess())) return;
   const btn = $("#loadPlaceBtn"); btn.disabled = true;
   try {
-    let codes, label;
+    let codes, label, freqRegions = [];
     if (settings.placeKind === "hotspot") {
       const locId = $("#hotspotSel").value;
       if (!locId) throw new Error(apiKey ? "Pick a hotspot first." : "Add your eBird API key first.");
@@ -324,16 +328,25 @@ async function loadPlace() {
       const parsed = parseRegionList(await ebirdHtml(birdListPath(locId)));
       codes = parsed.codes;
       label = parsed.title || nearbyHotspots.find((h) => h.locId === locId)?.locName || locId;
+      freqRegions = [locId];
     } else {
       status(`Getting birds reported within ${settings.radius} km in the last 30 days…`);
       codes = await recentSpeciesNear(settings.place.lat, settings.place.lng, settings.radius, apiKey);
       const nm = settings.place.name;
       const short = parseCoords(nm) || /^My location/.test(nm) ? nm : nm.split(",")[0];
       label = `Within ${settings.radius} km of ${short} · last 30 days`;
+      // how common: the county (or state) of the nearest hotspot
+      try {
+        const { lat, lng } = settings.place;
+        const hs = (nearbyHotspots.length ? nearbyHotspots : await hotspotsNear(lat, lng, settings.radius, apiKey))
+          .slice().sort((a, b) => (a.km ?? 1e9) - (b.km ?? 1e9));   // hotspotsNear adds the distance
+        const r = hs[0] && (hs[0].subnational2Code || hs[0].subnational1Code);
+        if (r) freqRegions = [r];
+      } catch (e) { console.warn("No region for how common species are", e); }
     }
     if (!codes.length) throw new Error("eBird has no birds for this place and setting. Try a larger distance or another hotspot.");
     status(`Found ${codes.length} taxa. Getting names…`);
-    pool = { label, locale: settings.locale, species: await speciesFromCodes(codes) };
+    pool = { label, locale: settings.locale, species: await speciesFromCodes(codes), freqRegions };
     settings.excludedSpecies = [];
     await savePool();
     showPool();
@@ -962,11 +975,20 @@ async function startListening(fromLiked = false) {
     order = shuffle(activeSpecies());
   }
   if (!order.length) return;
-  const max = settings.listenMax || 0;   // 0 = all, round after round
-  if (max) order = order.slice(0, max);
   show("listen");
-  Object.assign(listen, { on: true, order, idx: 0, paused: false, skipped: 0, shownRec: null, cur: null, limited: !!max, fromLiked });
-  listen.note = window.speechSynthesis ? "" : "This browser can't speak, so names are only shown on screen.";
+  listen.note = "";
+  const common = settings.listenOrder === "common";
+  if (common) {
+    $("#lPrompt").textContent = ""; $("#lCount").textContent = ""; $("#lSpecBox").innerHTML = ""; $("#lCredit").textContent = "";
+    $("#lName").innerHTML = `<div class="reveal-text muted">Sorting by how common each species is on eBird…</div>`;
+    const freq = await commonness();
+    if (freq) order.sort((a, b) => (freq.get(b.code) || 0) - (freq.get(a.code) || 0));   // stable: ties keep the random order
+    else listen.note = "This list has no eBird region to tell how common each species is, so the order is random.";
+  }
+  const max = settings.listenMax || 0;   // 0 = all, round after round
+  Object.assign(listen, { on: true, ranked: order, offset: 0, order: max ? order.slice(0, max) : order, idx: 0, paused: false,
+    skipped: 0, shownRec: null, cur: null, limited: !!max, fromLiked, common: common && !listen.note });
+  if (!window.speechSynthesis) listen.note = (listen.note ? listen.note + " " : "") + "This browser can't speak, so names are only shown on screen.";
   $("#lStatus").textContent = listen.note;
   window.speechSynthesis?.getVoices();   // starts loading the voice list
   setPauseUi();
@@ -1013,7 +1035,8 @@ async function playListenItem(i) {
   $("#lAud").pause();
   if (i >= listen.order.length) {
     if (listen.limited) return finishListen();
-    listen.order = shuffle(listen.order); i = 0;   // next round, new order
+    if (!listen.common) listen.order = shuffle(listen.order);   // next round: new order, or the same ranking
+    i = 0;
   }
   $("#lStatus").textContent = listen.note || "";
   if (i < 0) i = 0;
@@ -1047,17 +1070,47 @@ async function playListenItem(i) {
   if (alive()) playListenItem(i + 1);
 }
 
+/** How common each species is (eBird bar chart frequency) in the loaded list's region(s); null if there is none.
+ *  Kept for 30 days per region. */
+async function commonness() {
+  const regions = pool?.freqRegions || [];
+  if (!regions.length) return null;
+  const total = new Map();
+  for (const r of regions) {
+    const key = "fq_" + r;
+    let c = await store.get(key, null);
+    if (!c || Date.now() - c.at > MEDIA_TTL) {
+      try { c = { at: Date.now(), v: parseBarchart(await ebirdHtml(barchartPath(r))) }; }
+      catch (e) { console.warn("Bar chart not available for", r, e); continue; }
+      if (Object.keys(c.v).length) await store.set(key, c);
+    }
+    for (const [k, s] of Object.entries(c.v)) total.set(k, (total.get(k) || 0) + s);
+  }
+  return total.size ? total : null;
+}
+
 /** End of a set with a chosen number of species: offer the same species again, or a new set. */
 function finishListen() {
   listen.phase = ""; listen.cur = null; syncHearts();
   $("#lAud").pause();
   if (navigator.mediaSession) navigator.mediaSession.playbackState = "paused";
   const n = listen.order.length;
+  const max = settings.listenMax || n;
+  const more = listen.common && listen.offset + n < listen.ranked.length;
   $("#lPrompt").textContent = "Done";
-  $("#lName").innerHTML = `<div class="reveal-text">You heard ${n} species.</div>`;
-  $("#lStatus").innerHTML = `<button class="btn primary" id="lAgainBtn">Play these again</button> <button class="btn" id="lNewBtn">New set</button>`;
-  $("#lAgainBtn").onclick = () => { listen.order = shuffle(listen.order); listen.skipped = 0; listen.paused = false; setPauseUi(); playListenItem(0); };
-  $("#lNewBtn").onclick = () => startListening(listen.fromLiked);
+  $("#lName").innerHTML = `<div class="reveal-text">You heard ${n} species${listen.common ? ` (the ${listen.offset ? `${listen.offset + 1}–${listen.offset + n}` : n} most common)` : ""}.</div>`;
+  $("#lStatus").innerHTML = `<button class="btn primary" id="lAgainBtn">Play these again</button>
+    ${listen.common ? (more ? `<button class="btn" id="lNewBtn">Next ${Math.min(max, listen.ranked.length - listen.offset - n)} most common</button>` : "")
+      : `<button class="btn" id="lNewBtn">New set</button>`}`;
+  const restart = () => { listen.skipped = 0; listen.paused = false; setPauseUi(); playListenItem(0); };
+  $("#lAgainBtn").onclick = () => { if (!listen.common) listen.order = shuffle(listen.order); restart(); };
+  const nb = $("#lNewBtn");
+  if (nb) nb.onclick = () => {
+    if (!listen.common) return startListening(listen.fromLiked);
+    listen.offset += n;
+    listen.order = listen.ranked.slice(listen.offset, listen.offset + max);
+    restart();
+  };
 }
 
 function renderListen(sp, rec, revealed, thumb, j = 0, total = 1) {

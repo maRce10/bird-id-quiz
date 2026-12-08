@@ -36,7 +36,7 @@ async function waitForTabReady(tabId, path = "", timeoutMs = 45000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     const t = await chrome.tabs.get(tabId);
-    const onEbird = (t.url || "").startsWith(EBIRD) && (!path || new URL(t.url).pathname.endsWith(path.split("/").slice(-2).join("/")));
+    const onEbird = (t.url || "").startsWith(EBIRD) && (!path || new URL(t.url).pathname.endsWith(path.split("?")[0].split("/").slice(-2).join("/")));
     if (onEbird && t.status === "complete" && t.title && !/not a bot/i.test(t.title)) {
       await sleep(300);   // let the bot check's final redirect settle
       const again = await chrome.tabs.get(tabId);
@@ -179,7 +179,35 @@ export function parseRegionList(html) {
   // "eBird Checklist - 7 Dec 2026 - Curi-Cancha - 22 species" -> "Curi-Cancha, 7 Dec 2026"
   const cl = title.match(/^eBird Checklist\s*-\s*(.+?)\s*-\s*(.+?)(?:\s*-\s*\d+ species)?$/);
   if (cl) title = `${cl[2]}, ${cl[1]}`;
-  return { title, codes: [...codes] };
+  // A checklist's place, for how common its species are there: its hotspot, else its most specific region.
+  let place = "";
+  if (cl) {
+    place = doc.querySelector("a[href^='/hotspot/L']")?.getAttribute("href").match(/L\d+/)?.[0] || "";
+    if (!place) {
+      const regs = [...doc.querySelectorAll("a[href^='/region/']")].map((a) => (a.getAttribute("href").match(/^\/region\/([A-Z]{2}(?:-[A-Z0-9]{1,4}){0,2})$/) || [])[1]).filter(Boolean);
+      place = regs.sort((a, b) => b.length - a.length)[0] || "";
+    }
+  }
+  return { title, codes: [...codes], place };
+}
+
+/** eBird's year-round bar chart for a region or hotspot. */
+export const barchartPath = (code) => `/barchart?r=${code}&bmo=1&emo=12&byr=1900&eyr=${new Date().getFullYear()}&spp=`;
+
+/** How common each species is, from a bar chart page: the mean weekly frequency class (0 = absent … 9),
+ *  over the 48 weeks of the year. Returns {speciesCode: score}. */
+export function parseBarchart(html) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const out = {};
+  for (const tr of doc.querySelectorAll("tr.rC")) {
+    const a = tr.querySelector("a[data-species-code]");
+    if (!a) continue;
+    let sum = 0;
+    for (const d of tr.querySelectorAll("div[class]")) { const m = d.className.match(/^b(\d+)$/); if (m) sum += +m[1]; }
+    const c = a.getAttribute("data-species-code");
+    out[c] = Math.max(out[c] || 0, sum / 48);
+  }
+  return out;
 }
 
 /** eBird's label for a photo or recording ("Male", "Song", …) in the chosen language, falling back to English. */

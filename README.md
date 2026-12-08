@@ -7,7 +7,8 @@ curated photos and recordings shown on each [eBird](https://ebird.org) species p
 - **Photo, sound, or mixed quizzes** with 3–6 answer choices; wrong answers can come from the same genus or family.
   Photo questions can show one photo or all of the species' photos to swipe through.
 - **Listen and learn:** no quiz. It plays each species' recordings, then says its name out loud (in the chosen
-  language) and moves on, like a playlist for the car. Play all your species, or a set of 10–100 picked at random. The screen stays on, and car or headphone buttons skip and pause.
+  language) and moves on, like a playlist for the car. Play the species from most to least common (eBird's
+  bar-chart frequency for the region, hotspot or checklist) or in random order, all of them or just the top 10–100. The screen stays on, and car or headphone buttons skip and pause.
 - **Liked recordings:** tap the ♡ on any recording to save it to your own playlist, then listen to it or take a quiz
   on just those recordings.
 - **Males, females, or both** in photos, and **songs, calls, or both** in recordings, labelled the way eBird

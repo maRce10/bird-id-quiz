@@ -229,3 +229,18 @@ textarea { width: 100%; resize: vertical; }
 .listen-ctl .btn { min-width: 64px; font-size: 1.15rem; }
 .center { text-align: center; }
 @media (max-width: 560px) { .l-count { float: none; display: block; } #lSpecBox { min-height: 130px; } }
+
+/* liked recordings */
+.heart { background: none; border: 0; padding: 0 4px; font-size: 22px; line-height: 1; cursor: pointer; color: var(--muted); }
+.aud-ctl .heart { color: var(--media-muted); }
+.heart.on, .heart-big.on { color: #E0457B; }
+.heart:hover { transform: scale(1.12); }
+.heart-big { font-size: 1.3rem; }
+.mini-aud-wrap .heart { font-size: 18px; vertical-align: middle; }
+.liked-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; margin-top: 12px; max-height: 420px; overflow-y: auto; }
+.liked-item { border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; background: var(--bg); }
+.liked-head { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; }
+.liked-name { font-size: .92rem; min-width: 0; }
+.liked-name i { color: var(--muted); }
+.liked-name .chip { font-size: .72rem; margin-left: 4px; }
+.liked-credit { font-size: .75rem; color: var(--muted); margin-top: 2px; }

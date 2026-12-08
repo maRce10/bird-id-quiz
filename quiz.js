@@ -33,6 +33,7 @@ const noMedia = { photo: new Set(), audio: new Set() };
 let stats = {};               // code -> {photo:[seen,right], audio:[seen,right]}
 
 let session = null;
+let liked = [];               // saved recordings: [{asset, sp, at}], newest first
 
 // ---------- site access (Firefox asks the user to grant it) ----------
 const ORIGINS = chrome.runtime.getManifest().host_permissions;
@@ -67,6 +68,7 @@ async function init() {
   stats = await store.get("stats", {});
   pool = await store.get("pool", null);
   apiKey = await store.get("ebirdApiKey", "");
+  liked = await store.get("liked", []);
 
   $("#regionInput").value = settings.region;
   $("#listInput").value = settings.listText;
@@ -87,6 +89,7 @@ async function init() {
   setSource(settings.source);
   initPlace();
   if (pool) showPool();
+  renderLiked();
 
   $$(".seg-btn").forEach((b) => b.addEventListener("click", () => setSource(b.dataset.source)));
   $("#loadRegionBtn").addEventListener("click", loadRegion);
@@ -103,8 +106,21 @@ async function init() {
   document.addEventListener("visibilitychange", () => { if (listen.on && document.visibilityState === "visible") keepAwake(true); });
   $("#quitBtn").addEventListener("click", endQuiz);
   $("#nextBtn").addEventListener("click", nextQuestion);
-  $("#againBtn").addEventListener("click", () => startQuiz());
-  $("#missedBtn").addEventListener("click", () => startQuiz(session.missed.map((m) => m.target.code)));
+  $("#againBtn").addEventListener("click", () => (session?.liked ? startLikedQuiz() : startQuiz()));
+  $("#missedBtn").addEventListener("click", () => {
+    const codes = session.missed.map((m) => m.target.code);
+    return session.liked ? startLikedQuiz(codes) : startQuiz(codes);
+  });
+  $("#likedListenBtn").addEventListener("click", () => startListening(true));
+  $("#likedQuizBtn").addEventListener("click", () => startLikedQuiz());
+  $("#lHeartBtn").addEventListener("click", () => { if (listen.cur) toggleLike(listen.cur.rec, listen.cur.sp); });
+  document.addEventListener("click", (e) => {   // every other heart button
+    const b = e.target.closest(".heart[data-id]");
+    if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    const d = heartData.get(b.dataset.id);
+    if (d) toggleLike(d.asset, d.sp);
+  });
   $("#setupBtn").addEventListener("click", () => show("setup"));
   for (const id of ["#modeSel", "#soundTypeSel", "#photoSexSel", "#photoCountSel", "#clipSel", "#recsSel", "#saySel", "#saySciChk", "#nOptSel", "#distSel", "#lenSel", "#localeSel", "#sciChk"]) {
     $(id).addEventListener("change", readSettings);
@@ -554,7 +570,7 @@ function pickDistractors(target, n) {
 
 async function makeQuestion() {
   for (let attempt = 0; attempt < 25; attempt++) {
-    const kind = settings.mode === "mixed" ? pick(["photo", "audio"]) : settings.mode;
+    const kind = session.fixedAudio ? "audio" : settings.mode === "mixed" ? pick(["photo", "audio"]) : settings.mode;
     const usable = session.targets.filter((s) => !noMedia[kind].has(s.code));
     const last = session.recent[session.recent.length - 1];
     let cands = usable.filter((s) => !session.recent.includes(s.code));
@@ -569,7 +585,8 @@ async function makeQuestion() {
     let media;
     try { media = await getMedia(target.code); }
     catch (e) { if (e.notFound) { noMedia.photo.add(target.code); noMedia.audio.add(target.code); continue; } throw e; }
-    const list = kind === "photo" ? photosFor(media) : media.audio.filter(soundMatches);
+    const list = session.fixedAudio ? session.fixedAudio[target.code] || []
+      : kind === "photo" ? photosFor(media) : media.audio.filter(soundMatches);
     if (!list.length) { noMedia[kind].add(target.code); continue; }
     const asset = pick(list);
     const options = shuffle([target, ...pickDistractors(target, settings.nOptions - 1)]);
@@ -620,6 +637,30 @@ async function startQuiz(onlyCodes = null) {
     targets, distractorPool: act.length >= settings.nOptions ? act : pool.species,
     // Carry over the last questions asked, so a new round (e.g. practising misses) doesn't open with the bird just seen.
     recent: carried, asked: 0, right: 0, streak: 0, missed: [], current: null, answered: false,
+    total: onlyCodes ? Math.max(targets.length * 2, 5) : settings.length, upcoming: null,
+  };
+  show("quiz");
+  updateHud();
+  session.upcoming = makeQuestion();
+  nextQuestion();
+}
+
+/** A sound quiz on exactly the recordings saved in Liked recordings. */
+async function startLikedQuiz(onlyCodes = null) {
+  readSettings();
+  if (!liked.length) return;
+  if (!(await ensureAccess())) { show("setup"); return; }
+  await ensureLikedLocale();
+  noMedia.photo.clear(); noMedia.audio.clear();
+  const fixedAudio = {}, bySp = new Map();
+  for (const l of liked) { (fixedAudio[l.sp.code] ||= []).push(l.asset); bySp.set(l.sp.code, l.sp); }
+  const likedSp = [...bySp.values()];
+  const targets = onlyCodes ? likedSp.filter((s) => onlyCodes.includes(s.code)) : likedSp;
+  // wrong answers: the liked species plus the loaded list, so there are enough look-alikes
+  const others = (pool?.species || []).filter((s) => !bySp.has(s.code));
+  session = {
+    liked: true, fixedAudio, targets, distractorPool: [...likedSp, ...others],
+    recent: [], asked: 0, right: 0, streak: 0, missed: [], current: null, answered: false,
     total: onlyCodes ? Math.max(targets.length * 2, 5) : settings.length, upcoming: null,
   };
   show("quiz");
@@ -681,6 +722,7 @@ function renderQuestion(q) {
           <button class="ctl-btn" id="playBtn" aria-label="Pause" title="Play / pause (space)">❚❚</button>
           <button class="ctl-btn" id="restartBtn" aria-label="Play from the start" title="From the start (R)">↺</button>
           <span class="aud-time" id="audTime">0:00 / 0:00</span>
+          ${heartHtml(q.asset, q.target)}
           <input type="range" id="volSlider" class="vol" min="0" max="1" step="0.05" aria-label="Volume" title="Volume">
         </div>
       </div>`;
@@ -859,7 +901,7 @@ async function endQuiz() {
           <div class="txt"><strong>${esc(m.target.comName)}</strong><br><i>${esc(m.target.sciName)}</i>
           <div class="tag">${m.kind === "audio" ? "🔊 " : "📷 "}You said: ${esc(chosen?.comName || "?")}</div></div>
         </a>
-        ${heard ? `<div class="mini-aud-wrap">${chipFor(heard)}<audio class="mini-aud" controls preload="none" src="${audioUrl(heard.id)}"></audio></div>` : ""}
+        ${heard ? `<div class="mini-aud-wrap">${heartHtml(heard, m.target)}${chipFor(heard)}<audio class="mini-aud" controls preload="none" src="${audioUrl(heard.id)}"></audio></div>` : ""}
       </div>`);
   }
   $("#missedList").innerHTML = cards.join("");
@@ -872,6 +914,7 @@ function onKey(e) {
     else if (e.key === "ArrowRight") skipListen(1);
     else if (e.key === "ArrowLeft") skipListen(-1);
     else if (e.key === "Escape") show("setup");
+    else if (e.key.toLowerCase() === "l") $("#lHeartBtn").click();
     return;
   }
   if ($("#quiz").hidden) return;
@@ -899,15 +942,26 @@ const SPEECH_LANGS = {
 const listen = { on: false, order: [], idx: 0, token: 0, paused: false, phase: "", skipped: 0, wake: null, shownRec: null };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function startListening() {
+async function startListening(fromLiked = false) {
   readSettings();
-  if (!pool) return;
+  if (fromLiked ? !liked.length : !pool) return;
   if (!(await ensureAccess())) { show("setup"); return; }
-  await ensurePoolLocale();
-  const act = activeSpecies();
-  if (!act.length) return;
+  let order;
+  if (fromLiked) {
+    await ensureLikedLocale();
+    const bySp = new Map();   // one stop per species, playing all of its liked recordings
+    for (const l of liked) {
+      if (!bySp.has(l.sp.code)) bySp.set(l.sp.code, { ...l.sp, fixedRecs: [] });
+      bySp.get(l.sp.code).fixedRecs.push(l.asset);
+    }
+    order = shuffle([...bySp.values()]);
+  } else {
+    await ensurePoolLocale();
+    order = shuffle(activeSpecies());
+  }
+  if (!order.length) return;
   show("listen");
-  Object.assign(listen, { on: true, order: shuffle(act), idx: 0, paused: false, skipped: 0, shownRec: null });
+  Object.assign(listen, { on: true, order, idx: 0, paused: false, skipped: 0, shownRec: null, cur: null });
   $("#lStatus").textContent = window.speechSynthesis ? "" : "This browser can't speak, so names are only shown on screen.";
   window.speechSynthesis?.getVoices();   // starts loading the voice list
   setPauseUi();
@@ -960,13 +1014,14 @@ async function playListenItem(i) {
   let media = null;
   try { media = await getMedia(sp.code); } catch (e) { if (!e.notFound) console.warn(e); }
   if (!alive()) return;
-  const recs = media ? shuffle(media.audio.filter(soundMatches)).slice(0, settings.recsPerSpecies || 1) : [];
+  const recs = sp.fixedRecs ? shuffle(sp.fixedRecs)
+    : media ? shuffle(media.audio.filter(soundMatches)).slice(0, settings.recsPerSpecies || 1) : [];
   if (!recs.length) {
     if (++listen.skipped >= listen.order.length) { $("#lStatus").textContent = "None of these species has recordings that fit the sound filter."; return; }
     return playListenItem(i + 1);
   }
   listen.skipped = 0;
-  const thumb = media.photos[0]?.id;
+  const thumb = media?.photos[0]?.id;
   if (thumb) { const im = new Image(); im.src = photoUrl(thumb, 320); }
   const early = settings.sayWhen === "both";
   if (early) { renderListen(sp, recs[0], true, thumb, 0, recs.length); await sayName(sp, alive); await hold(600, alive); }
@@ -984,6 +1039,8 @@ async function playListenItem(i) {
 }
 
 function renderListen(sp, rec, revealed, thumb, j = 0, total = 1) {
+  listen.cur = rec ? { sp, rec } : null;
+  syncHearts();
   $("#lPrompt").innerHTML = `${revealed ? "" : "Which bird is this?"} ${chipFor(rec)}`;
   $("#lCount").textContent = `Bird ${listen.idx + 1} of ${listen.order.length}${total > 1 ? ` · recording ${j + 1} of ${total}` : ""}`;
   if (!rec) { $("#lSpecBox").innerHTML = `<div class="loading"><div class="spinner"></div><span>Loading from eBird…</span></div>`; listen.shownRec = null; }
@@ -1096,6 +1153,69 @@ function setupMediaSession() {
   on("nexttrack", () => skipListen(1));
   on("previoustrack", () => skipListen(-1));
   on("stop", () => show("setup"));
+}
+
+// ---------- liked recordings (a playlist saved in the browser) ----------
+const heartData = new Map();   // asset id -> {asset, sp}, for the heart buttons on screen
+const isLiked = (id) => liked.some((l) => l.asset.id === id);
+const spOf = (s) => ({ code: s.code, comName: s.comName, sciName: s.sciName, family: s.family, familyCode: s.familyCode, order: s.order, taxonOrder: s.taxonOrder });
+
+function heartHtml(asset, sp) {
+  if (!asset?.id) return "";
+  heartData.set(String(asset.id), { asset, sp });
+  const on = isLiked(asset.id);
+  return `<button class="heart${on ? " on" : ""}" data-id="${esc(asset.id)}" aria-pressed="${on}" aria-label="${on ? "Remove from" : "Save to"} Liked recordings" title="${on ? "Remove from" : "Save to"} Liked recordings">${on ? "♥" : "♡"}</button>`;
+}
+
+async function toggleLike(asset, sp) {
+  if (isLiked(asset.id)) liked = liked.filter((l) => l.asset.id !== asset.id);
+  else liked.unshift({ asset, sp: spOf(sp), locale: settings.locale, at: Date.now() });
+  await store.set("liked", liked);
+  syncHearts();
+  renderLiked();
+}
+
+/** Update every heart on screen after a change. */
+function syncHearts() {
+  for (const b of $$(".heart[data-id]")) {
+    const on = isLiked(b.dataset.id) || isLiked(+b.dataset.id);
+    b.classList.toggle("on", on); b.textContent = on ? "♥" : "♡"; b.setAttribute("aria-pressed", on);
+    b.setAttribute("aria-label", `${on ? "Remove from" : "Save to"} Liked recordings`); b.title = b.getAttribute("aria-label");
+  }
+  const lb = $("#lHeartBtn");
+  if (lb) {
+    const on = !!listen.cur && isLiked(listen.cur.rec.id);
+    lb.textContent = on ? "♥" : "♡"; lb.classList.toggle("on", on); lb.disabled = !listen.cur;
+    lb.setAttribute("aria-label", on ? "Remove from Liked recordings" : "Like this recording");
+  }
+}
+
+function renderLiked() {
+  $("#likedCard").hidden = !liked.length;
+  const nSp = new Set(liked.map((l) => l.sp.code)).size;
+  $("#likedCount").textContent = liked.length ? `${liked.length} recording${liked.length > 1 ? "s" : ""} · ${nSp} species` : "";
+  $("#likedList").innerHTML = liked.map((l) => `
+    <div class="liked-item">
+      <div class="liked-head">
+        ${heartHtml(l.asset, l.sp)}
+        <div class="liked-name"><strong>${esc(l.sp.comName)}</strong> <i>${esc(l.sp.sciName)}</i> ${chipFor(l.asset)}</div>
+      </div>
+      <audio class="mini-aud" controls preload="none" src="${audioUrl(l.asset.id)}"></audio>
+      <div class="liked-credit">${esc(l.asset.credit || "")} · <a href="${esc(l.asset.mlUrl)}" target="_blank" rel="noopener">${esc(l.asset.ml || "Macaulay Library")}</a></div>
+    </div>`).join("");
+}
+
+/** Liked names in the chosen language (each was saved in the language in use then). */
+async function ensureLikedLocale() {
+  const stale = liked.filter((l) => l.locale !== settings.locale);
+  if (!stale.length) return;
+  try {
+    const taxa = await taxonomyFor([...new Set(stale.map((l) => l.sp.code))], settings.locale);
+    const by = new Map(taxa.map((t) => [t.speciesCode, toSpecies(t)]));
+    for (const l of stale) if (by.has(l.sp.code)) { l.sp = spOf(by.get(l.sp.code)); l.locale = settings.locale; }
+    await store.set("liked", liked);
+    renderLiked();
+  } catch (e) { console.warn("Could not translate liked names", e); }
 }
 
 init();

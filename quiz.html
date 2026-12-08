@@ -188,6 +188,16 @@
         </div>
       </div>
 
+      <div class="card" id="likedCard" hidden>
+        <h2>❤️ Liked recordings <span class="muted" id="likedCount"></span></h2>
+        <p class="muted">Tap the heart on any recording (in the quiz, while listening, or in the review) to save it here.</p>
+        <div class="row">
+          <button id="likedListenBtn" class="btn">🎧 Listen to them</button>
+          <button id="likedQuizBtn" class="btn">🔊 Quiz me on them</button>
+        </div>
+        <div id="likedList" class="liked-list"></div>
+      </div>
+
       <div class="start-row">
         <button id="startBtn" class="btn primary big" disabled>Start quiz</button>
         <span id="startHint" class="muted">Load some species first.</span>
@@ -227,6 +237,7 @@
         <button class="btn" id="lPrevBtn" aria-label="Previous bird" title="Previous bird (←)">⏮</button>
         <button class="btn primary" id="lPauseBtn" aria-label="Pause" title="Pause / play (space)">❚❚</button>
         <button class="btn" id="lNextBtn" aria-label="Next bird" title="Next bird (→)">⏭</button>
+        <button class="btn heart-big" id="lHeartBtn" aria-label="Like this recording" title="Save to Liked recordings (L)">♡</button>
         <button class="btn" id="lStopBtn">Stop</button>
       </div>
       <p class="muted center" id="lStatus"></p>

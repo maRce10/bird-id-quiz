@@ -33,19 +33,19 @@
       <div class="card">
         <h2>1 · Species to study</h2>
         <div class="seg" role="tablist">
-          <button class="seg-btn active" data-source="region">eBird region</button>
+          <button class="seg-btn active" data-source="region">eBird list</button>
           <button class="seg-btn" data-source="place">Place or coordinates</button>
           <button class="seg-btn" data-source="list">My own list</button>
         </div>
 
         <div id="srcRegion" class="src">
           <label class="field">
-            <span>eBird region code</span>
+            <span>eBird region, hotspot or checklist</span>
             <div class="row">
-              <input id="regionInput" placeholder="e.g. CR, CR-SJ, US-NY, US-NY-061" autocomplete="off" spellcheck="false">
+              <input id="regionInput" placeholder="e.g. CR-SJ, L1468729, S415794936 or a checklist link" autocomplete="off" spellcheck="false">
               <button id="loadRegionBtn" class="btn">Load species</button>
             </div>
-            <small>Country (<code>CR</code>), state/province (<code>CR-P</code>), county (<code>US-NY-061</code>) or hotspot (<code>L1468729</code>), as in eBird's URLs.</small>
+            <small>Country (<code>CR</code>), state/province (<code>CR-P</code>), county (<code>US-NY-061</code>), hotspot (<code>L1468729</code>) or checklist (<code>S415794936</code>, or paste its link), as in eBird's URLs. Separate several with commas to combine them, e.g. all the checklists of a trip.</small>
           </label>
         </div>
 

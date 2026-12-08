@@ -7,7 +7,7 @@ curated photos and recordings shown on each [eBird](https://ebird.org) species p
 - **Photo, sound, or mixed quizzes** with 3–6 answer choices; wrong answers can come from the same family.
 - **Males, females, or both** in photos, and **songs, calls, or both** in recordings, labelled the way eBird
   labels them ("Female", "Dawn song", "Flight calls" …). Recordings come with a scrollable spectrogram.
-- **Choose what to study:** an eBird region or hotspot, a place name or coordinates (birds reported nearby,
+- **Choose what to study:** an eBird region, hotspot or checklist (or several), a place name or coordinates (birds reported nearby,
   or a nearby hotspot's list), or your own list of species. Then narrow it down by family or single species.
 - **Names in several languages**, including Costa Rican Spanish.
 - Species you miss come up more often, and you can practise just the ones you missed.
@@ -60,7 +60,9 @@ Firefox Nightly can install unsigned extensions:
 ## Use
 1. Open [ebird.org](https://ebird.org) once in the same browser, so its bot check has passed.
 2. Pick the species to study:
-   - **eBird region:** a region code (`CR`, `CR-SJ`, `US-NY-061` …) or a hotspot id (`L1468729`), as in eBird's URLs.
+   - **eBird list:** a region code (`CR`, `CR-SJ`, `US-NY-061` …), a hotspot id (`L1468729`), or a checklist id
+     (`S415794936`) or link, as in eBird's URLs. Separate several with commas to combine them, for example all the
+     checklists from a trip.
    - **Place or coordinates:** a place name, coordinates such as `10.30, -84.81`, or your location. Choose birds
      reported within 2–50 km in the last 30 days, or the all-time list of a nearby hotspot. This needs a free
      eBird API key from [ebird.org/api/keygen](https://ebird.org/api/keygen), pasted once into the quiz.

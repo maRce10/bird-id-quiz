@@ -175,7 +175,10 @@ export function parseRegionList(html) {
     const m = (a.getAttribute("href") || "").match(/\/species\/([a-z0-9]+)/i);
     if (m) codes.add(m[1]);
   }
-  const title = (doc.title || "").replace(/\s*-\s*eBird( Hotspot)?\s*$/, "").replace(/^Bird List\s*-\s*/, "");
+  let title = (doc.title || "").replace(/\s*-\s*eBird( Hotspot)?\s*$/, "").replace(/^Bird List\s*-\s*/, "");
+  // "eBird Checklist - 7 Dec 2026 - Curi-Cancha - 22 species" -> "Curi-Cancha, 7 Dec 2026"
+  const cl = title.match(/^eBird Checklist\s*-\s*(.+?)\s*-\s*(.+?)(?:\s*-\s*\d+ species)?$/);
+  if (cl) title = `${cl[2]}, ${cl[1]}`;
   return { title, codes: [...codes] };
 }
 
@@ -262,4 +265,18 @@ export function distanceKm(lat1, lng1, lat2, lng2) {
 }
 
 /** eBird path of the bird list for a region code (CR, CR-SJ…) or hotspot id (L123…). */
-export const birdListPath = (code) => /^L\d+$/.test(code) ? `/hotspot/${code}/bird-list` : `/region/${code}/bird-list`;
+export const birdListPath = (code) =>
+  /^S\d+$/.test(code) ? `/checklist/${code}` : /^L\d+$/.test(code) ? `/hotspot/${code}/bird-list` : `/region/${code}/bird-list`;
+
+/** Split what the user typed into eBird region codes, hotspot ids (L…) and checklist ids (S…).
+ *  Accepts eBird links too, and several entries separated by spaces or commas. */
+export function parseListCodes(text) {
+  const out = [], bad = [];
+  for (const tok of String(text).split(/[\s,;]+/).filter(Boolean)) {
+    const m = tok.match(/\/checklist\/(S\d+)/i) || tok.match(/\/(?:hotspot|region)\/(L\d+|[A-Z]{2}(?:-[A-Z0-9]{1,4}){0,2})(?:[/?#]|$)/i);
+    const c = (m ? m[1] : tok).toUpperCase();
+    if (/^(S\d+|L\d+|[A-Z]{2}(-[A-Z0-9]{1,4}(-[A-Z0-9]{1,4})?)?)$/.test(c)) { if (!out.includes(c)) out.push(c); }
+    else bad.push(tok);
+  }
+  return { codes: out, bad };
+}

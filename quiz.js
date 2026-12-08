@@ -1,6 +1,6 @@
 import {
   ebirdHtml, parseSpeciesPage, parseRegionList, taxonomyFor, fullTaxonomy,
-  hotspotsNear, recentSpeciesNear, geocode, parseCoords, birdListPath,
+  hotspotsNear, recentSpeciesNear, geocode, parseCoords, birdListPath, parseListCodes,
   photoUrl, audioUrl, spectrogramUrl, speciesUrl, assetLabel,
 } from "./ebird.js";
 
@@ -120,7 +120,7 @@ function readSettings() {
   settings.length = +$("#lenSel").value;
   settings.locale = $("#localeSel").value;
   settings.showSci = $("#sciChk").checked;
-  settings.region = $("#regionInput").value.trim().toUpperCase();
+  settings.region = $("#regionInput").value.trim();
   settings.listText = $("#listInput").value;
   store.set("settings", settings);
 }
@@ -138,15 +138,24 @@ function toSpecies(t) {
 async function loadRegion() {
   readSettings();
   if (!(await ensureAccess())) return;
-  const code = settings.region;
-  if (!/^([A-Z]{2}(-[A-Z0-9]{1,4}(-[A-Z0-9]{1,4})?)?|L\d+)$/.test(code)) { status("That doesn't look like an eBird region code (e.g. CR, CR-SJ, US-NY-061, or a hotspot such as L1468729).", "err"); return; }
+  const { codes: lists, bad } = parseListCodes(settings.region);
+  if (!lists.length || bad.length) {
+    status(`That doesn't look like an eBird region, hotspot or checklist${bad.length ? ` ("${bad[0]}")` : ""}. Examples: CR, CR-SJ, US-NY-061, L1468729, S415794936, or a checklist link.`, "err");
+    return;
+  }
   const btn = $("#loadRegionBtn"); btn.disabled = true;
   try {
-    status("Reading the eBird bird list for " + code + "…");
-    const { title, codes } = parseRegionList(await ebirdHtml(birdListPath(code)));
-    if (!codes.length) throw new Error("No species found. Check the code, and that you can open ebird.org" + birdListPath(code) + ".");
-    status(`Found ${codes.length} taxa. Getting names…`);
-    pool = { label: title || code, locale: settings.locale, species: await speciesFromCodes(codes) };
+    const all = new Set(), titles = [];
+    for (const [i, code] of lists.entries()) {
+      const kind = code.startsWith("S") ? "checklist" : "bird list";
+      status(`Reading the eBird ${kind} ${code}${lists.length > 1 ? ` (${i + 1} of ${lists.length})` : ""}…`);
+      const { title, codes } = parseRegionList(await ebirdHtml(birdListPath(code)));
+      if (!codes.length) throw new Error(`No species found in ${code}. Check it, and that you can open ebird.org${birdListPath(code)}.`);
+      codes.forEach((c) => all.add(c)); titles.push(title || code);
+    }
+    status(`Found ${all.size} taxa. Getting names…`);
+    const label = lists.length === 1 ? titles[0] : `${lists.length} eBird lists: ${[...new Set(titles)].join(" · ")}`;
+    pool = { label, locale: settings.locale, species: await speciesFromCodes([...all]) };
     settings.excludedSpecies = [];
     await savePool();
     showPool();

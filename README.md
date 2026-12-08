@@ -12,7 +12,14 @@ curated photos and recordings shown on each [eBird](https://ebird.org) species p
 - **Names in several languages**, including Costa Rican Spanish.
 - Species you miss come up more often, and you can practise just the ones you missed.
 
-## Install (Chrome, Edge, Brave)
+## Where it works
+| Device | Browser |
+|---|---|
+| Computer (Windows, Mac, Linux) | Chrome, Edge, Brave, or Firefox |
+| Android phone or tablet | Firefox Nightly only (Chrome for Android doesn't support extensions) |
+| iPhone / iPad | Not supported (iOS browsers can't install this kind of extension) |
+
+## Install on a computer (Chrome, Edge, Brave)
 1. **Download** this repository: green **Code** button → **Download ZIP** (or the zip from the latest
    [release](../../releases)). Unzip it somewhere you'll keep it.
 2. Open `chrome://extensions` (or `edge://extensions`, `brave://extensions`) and turn on **Developer mode**.
@@ -22,7 +29,7 @@ curated photos and recordings shown on each [eBird](https://ebird.org) species p
 To update later, download the new version, replace the folder's contents, and click the reload arrow
 on the extension's card in `chrome://extensions`.
 
-## Install in Firefox (computer)
+## Install on a computer (Firefox)
 Open `about:debugging` → **This Firefox** → **Load Temporary Add-on…** → pick `manifest.json`.
 Firefox removes temporary add-ons when it closes. For a permanent install, the add-on has to be signed by
 Mozilla (free, and it can stay unlisted): see [Firefox Extension Workshop](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/).

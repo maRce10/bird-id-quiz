@@ -7,7 +7,8 @@ curated photos and recordings shown on each [eBird](https://ebird.org) species p
 - **Photo, sound, or mixed quizzes** with 3–6 answer choices; wrong answers can come from the same genus or family.
   Photo questions can show one photo or all of the species' photos to swipe through.
 - **Listen and learn:** no quiz. It plays each species' recordings, then says its name out loud (in the chosen
-  language) and moves on, like a playlist for the car. Play the species from most to least common (eBird's
+  language) and moves on, like a playlist for the car. If you already know it, tap *Tell me now* to hear the name
+  straight away. Play the species from most to least common (eBird's
   bar-chart frequency for the region, hotspot or checklist) or in random order, all of them or just the top 10–100. The screen stays on, and car or headphone buttons skip and pause.
 - **Liked recordings:** tap the ♡ on any recording to save it to your own playlist, then listen to it or take a quiz
   on just those recordings.
@@ -77,7 +78,7 @@ Firefox Nightly can install unsigned extensions:
 3. Optionally narrow the list by family or species, choose the quiz type and language, and start.
 
 Keys: `1`–`6` answer · `Enter` next · `Space` play/pause · `R` replay the sound · `←` `→` other photos.
-In *Listen and learn*: `Space` pause · `←` `→` previous / next bird · `L` like · `Esc` stop.
+In *Listen and learn*: `Space` pause · `Enter` tell me now · `←` `→` previous / next bird · `L` like · `Esc` stop.
 
 ## How it works
 - ebird.org is behind a bot check, so an ordinary website can't read it. The extension reads eBird pages with

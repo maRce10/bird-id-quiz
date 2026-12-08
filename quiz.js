@@ -116,6 +116,7 @@ async function init() {
   $("#likedListenBtn").addEventListener("click", () => startListening(true));
   $("#likedQuizBtn").addEventListener("click", () => startLikedQuiz());
   $("#lHeartBtn").addEventListener("click", () => { if (listen.cur) toggleLike(listen.cur.rec, listen.cur.sp); });
+  $("#lName").addEventListener("click", (e) => { if (e.target.closest("#lTellBtn")) tellNow(); });
   document.addEventListener("click", (e) => {   // every other heart button
     const b = e.target.closest(".heart[data-id]");
     if (!b) return;
@@ -545,8 +546,14 @@ function soundMatches(a) {
 }
 
 // ---------- media ----------
-async function getMedia(code) {
-  if (mediaMem.has(code)) return mediaMem.get(code);
+const mediaLoading = new Map();   // code -> pending download, so two callers share one page load
+function getMedia(code) {
+  if (mediaMem.has(code)) return Promise.resolve(mediaMem.get(code));
+  if (!mediaLoading.has(code)) mediaLoading.set(code, loadMedia(code).finally(() => mediaLoading.delete(code)));
+  return mediaLoading.get(code);
+}
+
+async function loadMedia(code) {
   const cached = await store.get("m_" + code, null);
   if (cached && cached.v === MEDIA_VERSION && Date.now() - cached.t < MEDIA_TTL) { mediaMem.set(code, cached); return cached; }
   const parsed = parseSpeciesPage(await ebirdHtml(`/species/${code}`), code);
@@ -930,6 +937,7 @@ function onKey(e) {
     else if (e.key === "ArrowLeft") skipListen(-1);
     else if (e.key === "Escape") show("setup");
     else if (e.key.toLowerCase() === "l") $("#lHeartBtn").click();
+    else if (e.key === "Enter") { e.preventDefault(); tellNow(); }
     return;
   }
   if ($("#quiz").hidden) return;
@@ -981,8 +989,10 @@ async function startListening(fromLiked = false) {
   if (common) {
     $("#lPrompt").textContent = ""; $("#lCount").textContent = ""; $("#lSpecBox").innerHTML = ""; $("#lCredit").textContent = "";
     $("#lName").innerHTML = `<div class="reveal-text muted">Sorting by how common each species is on eBird…</div>`;
-    const freq = await commonness();
-    if (freq) order.sort((a, b) => (freq.get(b.code) || 0) - (freq.get(a.code) || 0));   // stable: ties keep the random order
+    // eBird's bar charts can be slow; don't hold up the listening for more than 20 s (it keeps loading and is saved for next time)
+    const freq = await Promise.race([commonness(), sleep(20000).then(() => "slow")]);
+    if (freq === "slow") listen.note = "eBird is slow to say how common each species is, so this time the order is random. It should be ready next time.";
+    else if (freq) order.sort((a, b) => (freq.get(b.code) || 0) - (freq.get(a.code) || 0));   // stable: ties keep the random order
     else listen.note = "This list has no eBird region to tell how common each species is, so the order is random.";
   }
   const max = settings.listenMax || 0;   // 0 = all, round after round
@@ -1038,18 +1048,25 @@ async function playListenItem(i) {
     if (!listen.common) listen.order = shuffle(listen.order);   // next round: new order, or the same ranking
     i = 0;
   }
-  $("#lStatus").textContent = listen.note || "";
+  $("#lStatus").textContent = [listen.note, listen.flash].filter(Boolean).join(" ");
+  listen.flash = "";
   if (i < 0) i = 0;
   listen.idx = i;
   const sp = listen.order[i];
   renderListen(sp, null, false);
   let media = null;
-  try { media = await getMedia(sp.code); } catch (e) { if (!e.notFound) console.warn(e); }
+  let loadErr = "";
+  try { media = await getMedia(sp.code); } catch (e) { if (!e.notFound) { console.warn(e); loadErr = e.message || String(e); } }
   if (!alive()) return;
+  // get the next bird ready while this one plays
+  const nxt = listen.order[i + 1];
+  if (nxt) getMedia(nxt.code).catch(() => {});
   const recs = sp.fixedRecs ? shuffle(sp.fixedRecs)
     : media ? shuffle(media.audio.filter(soundMatches)).slice(0, settings.recsPerSpecies || 1) : [];
   if (!recs.length) {
     if (++listen.skipped >= listen.order.length) { $("#lStatus").textContent = "None of these species has recordings that fit the sound filter."; return; }
+    listen.flash = loadErr ? `Couldn't load ${sp.comName} from eBird (${loadErr}), so it was skipped.`
+      : media ? `${sp.comName} has no recordings that fit the sound filter, so it was skipped.` : "";
     return playListenItem(i + 1);
   }
   listen.skipped = 0;
@@ -1060,9 +1077,10 @@ async function playListenItem(i) {
   for (const [j, rec] of recs.entries()) {
     if (!alive()) return;
     renderListen(sp, rec, early, thumb, j, recs.length);
+    listen.told = false;
     await playClip(rec, alive);
     if (!alive()) return;
-    await hold(500, alive);
+    if (!listen.told) await hold(500, alive);
     renderListen(sp, rec, true, thumb, j, recs.length);
     await sayName(sp, alive);
     await hold(1300, alive);
@@ -1128,14 +1146,14 @@ function renderListen(sp, rec, revealed, thumb, j = 0, total = 1) {
   $("#lName").innerHTML = revealed
     ? `${thumb ? `<a class="reveal-thumb" href="${speciesUrl(sp.code)}" target="_blank" rel="noopener"><img src="${photoUrl(thumb, 320)}" alt=""></a>` : ""}
        <div class="reveal-text"><strong class="l-name">${esc(sp.comName)}</strong><br><i>${esc(sp.sciName)}</i></div>`
-    : `<div class="reveal-text muted">Listen… the name comes after the sound.</div>`;
+    : rec ? `<button class="btn tell-btn" id="lTellBtn" title="Stop the sound and tell me (Enter)">🔈 Tell me now<small>otherwise the name comes after the sound</small></button>`
+    : `<div class="reveal-text muted">Loading…</div>`;
   if (navigator.mediaSession && window.MediaMetadata) {
     navigator.mediaSession.metadata = new MediaMetadata({
       title: revealed ? sp.comName : "Which bird is this?",
       artist: revealed ? sp.sciName : (rec ? assetLabel(rec, settings.locale) : ""),
       album: "Bird ID Quiz",
-      artwork: revealed && thumb ? [{ src: photoUrl(thumb, 320), sizes: "320x240", type: "image/jpeg" }]
-        : [{ src: chrome.runtime.getURL("icons/icon128.png"), sizes: "128x128", type: "image/png" }],
+      artwork: revealed && thumb ? [{ src: photoUrl(thumb, 320), sizes: "320x240", type: "image/jpeg" }] : [],
     });
   }
 }
@@ -1150,7 +1168,7 @@ function playClip(rec, alive) {
     let done = false;
     const finish = () => {
       if (done) return; done = true;
-      clearInterval(t); a.onended = a.onerror = null; a.pause(); a.volume = base; resolve();
+      clearInterval(t); a.onended = a.onerror = null; a.pause(); a.volume = base; listen.endClip = null; resolve();
     };
     const t = setInterval(() => {
       if (!alive()) return finish();
@@ -1161,10 +1179,18 @@ function playClip(rec, alive) {
     }, 100);
     a.onended = finish;
     a.onerror = finish;   // a recording that won't load is skipped
+    listen.endClip = () => { listen.told = true; finish(); };   // "Tell me now"
     a.src = audioUrl(rec.id);
     a.volume = base;
     if (!listen.paused) a.play().catch(() => {});
   });
+}
+
+/** "Tell me now": stop the recording and go straight to the name. */
+function tellNow() {
+  if (!listen.on || !listen.endClip) return;
+  if (listen.paused) { listen.paused = false; setPauseUi(); }
+  listen.endClip();
 }
 
 /** Wait, not counting time spent paused. */

@@ -244,3 +244,7 @@ textarea { width: 100%; resize: vertical; }
 .liked-name i { color: var(--muted); }
 .liked-name .chip { font-size: .72rem; margin-left: 4px; }
 .liked-credit { font-size: .75rem; color: var(--muted); margin-top: 2px; }
+
+.tell-btn { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px; font-size: 1.1rem; }
+.tell-btn small { font-size: .78rem; font-weight: 400; color: var(--muted); }
+.listen-name:has(.tell-btn) { padding: 6px; border-left-color: var(--line); }

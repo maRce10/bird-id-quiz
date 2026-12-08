@@ -1,25 +1,34 @@
 :root {
-  --bg: #f4f1ea;
+  /* mako palette (viridisLite::mako): #0B0405 #2B1C35 #3E356B #3B5698 #357BA2 #359EAA #49C1AD #96DDB5 #DEF5E5 */
+  --mako-1: #0B0405; --mako-2: #2B1C35; --mako-3: #3E356B; --mako-4: #3B5698; --mako-5: #357BA2;
+  --mako-6: #359EAA; --mako-7: #49C1AD; --mako-8: #96DDB5; --mako-9: #DEF5E5;
+
+  --bg: #EFF9F3;              /* mako-9, lightened */
   --surface: #ffffff;
-  --ink: #1f2a24;
-  --muted: #6b766f;
-  --line: #ddd8cc;
-  --accent: #2f6b4f;
+  --ink: var(--mako-2);
+  --muted: #5F5A82;           /* mako-3, lightened for secondary text */
+  --line: #CDE8DA;            /* between mako-8 and white */
+  --accent: var(--mako-4);
   --accent-ink: #ffffff;
-  --accent-soft: #e3efe8;
-  --good: #2e8b57;
-  --good-soft: #e1f3e8;
-  --bad: #c0442f;
-  --bad-soft: #fbe6e1;
-  --shadow: 0 1px 2px rgba(0,0,0,.05), 0 4px 16px rgba(0,0,0,.06);
+  --accent-soft: var(--mako-9);
+  --good: var(--mako-5);
+  --good-soft: #DDF3EC;
+  --bad: #B8433A;             /* kept red so "wrong" reads instantly; mako has no warm colour */
+  --bad-soft: #FBE7E3;
+  --media-bg: var(--mako-1);
+  --media-ink: var(--mako-9);
+  --media-muted: var(--mako-8);
+  --playhead: var(--mako-6);
+  --shadow: 0 1px 2px rgba(43,28,53,.06), 0 4px 16px rgba(43,28,53,.08);
   --radius: 14px;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #141917; --surface: #1d2421; --ink: #e8ece9; --muted: #9aa6a0; --line: #2f3833;
-    --accent: #5fb68b; --accent-ink: #0d1411; --accent-soft: #23342b;
-    --good: #5fc78e; --good-soft: #1f3a2b; --bad: #ef7a63; --bad-soft: #3d2420;
-    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 16px rgba(0,0,0,.3);
+    --bg: var(--mako-1); --surface: #1C1226; --ink: var(--mako-9); --muted: #A3B9C4; --line: #3A2E52;
+    --accent: var(--mako-7); --accent-ink: var(--mako-1); --accent-soft: #24345A;
+    --good: var(--mako-7); --good-soft: #163538; --bad: #EF7F6C; --bad-soft: #3D2024;
+    --media-bg: #070203;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 4px 16px rgba(0,0,0,.4);
   }
 }
 * { box-sizing: border-box; }
@@ -117,17 +126,17 @@ textarea { width: 100%; resize: vertical; }
   display: inline-block; margin-left: 8px; padding: 1px 10px; border-radius: 999px;
   background: var(--accent-soft); color: var(--accent); font-size: .85rem; font-weight: 600; vertical-align: 1px;
 }
-.media {background: #0e1210; display: flex; align-items: center; justify-content: center; min-height: 240px; }
+.media {background: var(--media-bg); display: flex; align-items: center; justify-content: center; min-height: 240px; }
 .media img.photo { display: block; width: 100%; max-height: min(58vh, 560px); object-fit: contain; }
-.audio-box { width: 100%; padding: 14px 16px 12px; display: flex; flex-direction: column; align-items: stretch; gap: 8px; color: #e8ece9; }
+.audio-box { width: 100%; padding: 14px 16px 12px; display: flex; flex-direction: column; align-items: stretch; gap: 8px; color: var(--media-ink); }
 .aud-ctl { display: flex; align-items: center; gap: 8px; width: 100%; }
 .ctl-btn {
   width: 32px; height: 32px; border-radius: 50%; border: 0; cursor: pointer; flex: 0 0 32px;
   background: var(--accent); color: var(--accent-ink); font-size: 13px; display: grid; place-items: center;
 }
-#restartBtn { background: rgba(255,255,255,.14); color: #e8ece9; font-size: 16px; }
+#restartBtn { background: rgba(222,245,229,.14); color: var(--media-ink); font-size: 16px; }
 .ctl-btn:hover { filter: brightness(1.12); }
-.aud-time { font-size: .85rem; font-variant-numeric: tabular-nums; color: #cfd6d2; }
+.aud-time { font-size: .85rem; font-variant-numeric: tabular-nums; color: var(--media-muted); }
 .vol { margin-left: auto; width: 90px; accent-color: var(--accent); }
 .spec-wrap {
   width: 100%; overflow-x: auto; overflow-y: hidden; border-radius: 8px; background: #fff;
@@ -136,11 +145,11 @@ textarea { width: 100%; resize: vertical; }
 .spec-inner { position: relative; width: max-content; cursor: pointer; }
 .spec-wrap .spec { display: block; height: 160px; width: auto; max-width: none; user-select: none; }
 .playhead {
-  position: absolute; top: 0; bottom: 0; left: 0; width: 2px; background: #d9482b;
+  position: absolute; top: 0; bottom: 0; left: 0; width: 2px; background: var(--playhead);
   box-shadow: 0 0 0 1px rgba(255,255,255,.6); pointer-events: none; will-change: transform;
 }
 @media (max-width: 560px) { .spec-wrap .spec { height: 130px; } }
-.audio-box .link { color: #a9d8bf; }
+.audio-box .link { color: var(--media-muted); }
 .credit { padding: 8px 16px; font-size: .82rem; color: var(--muted); }
 
 .options { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin: 16px 0; }
@@ -162,7 +171,7 @@ textarea { width: 100%; resize: vertical; }
 .reveal { background: var(--surface); border: 1px solid var(--line); border-left: 5px solid var(--good); border-radius: 12px; padding: 12px 16px; margin-bottom: 12px; display: flex; flex-direction: row-reverse; align-items: center; gap: 14px; }
 .reveal-text { flex: 1; min-width: 0; }
 .reveal-thumb { flex: 0 0 auto; display: block; }
-.reveal-thumb img { display: block; width: 128px; height: 96px; object-fit: cover; border-radius: 8px; background: #0e1210; }
+.reveal-thumb img { display: block; width: 128px; height: 96px; object-fit: cover; border-radius: 8px; background: var(--media-bg); }
 @media (max-width: 560px) { .reveal-thumb img { width: 88px; height: 66px; } }
 .reveal.bad { border-left-color: var(--bad); }
 .reveal .verdict { font-weight: 700; }
@@ -179,7 +188,7 @@ textarea { width: 100%; resize: vertical; }
 .bigscore { font-size: 3.2rem; font-weight: 800; color: var(--accent); line-height: 1.1; margin-top: 8px; }
 .missed-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
 .missed { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--bg); text-decoration: none; color: var(--ink); }
-.missed img { width: 100%; aspect-ratio: 4/3; object-fit: cover; display: block; background: #0e1210; }
+.missed img { width: 100%; aspect-ratio: 4/3; object-fit: cover; display: block; background: var(--media-bg); }
 .missed .txt { padding: 8px 10px; font-size: .9rem; }
 .missed .txt i { color: var(--muted); }
 .missed .tag { font-size: .78rem; color: var(--bad); }

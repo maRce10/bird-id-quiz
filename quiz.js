@@ -21,7 +21,7 @@ const MEDIA_VERSION = 2;   // bump when the cached media format changes
 // ---------- state ----------
 const settings = {
   source: "region", region: "", listText: "",
-  mode: "photo", soundType: "all", photoSex: "all", photoCount: "one", clipSec: 20, recsPerSpecies: 2, sayWhen: "after", saySci: false, nOptions: 4, distractors: "family", length: 20,
+  mode: "photo", soundType: "all", photoSex: "all", photoCount: "one", clipSec: 20, listenMax: 0, recsPerSpecies: 2, sayWhen: "after", saySci: false, nOptions: 4, distractors: "family", length: 20,
   locale: "en", showSci: true, excludedSpecies: [], excludedFamilies: [],
   place: null, placeKind: "recent", radius: 10, hotspot: "",
 };
@@ -77,6 +77,7 @@ async function init() {
   $("#photoSexSel").value = settings.photoSex || "all";
   $("#photoCountSel").value = settings.photoCount || "one";
   $("#clipSel").value = String(settings.clipSec ?? 20);
+  $("#listenMaxSel").value = String(settings.listenMax || 0);
   $("#recsSel").value = String(settings.recsPerSpecies || 2);
   $("#saySel").value = settings.sayWhen || "after";
   $("#saySciChk").checked = !!settings.saySci;
@@ -122,7 +123,7 @@ async function init() {
     if (d) toggleLike(d.asset, d.sp);
   });
   $("#setupBtn").addEventListener("click", () => show("setup"));
-  for (const id of ["#modeSel", "#soundTypeSel", "#photoSexSel", "#photoCountSel", "#clipSel", "#recsSel", "#saySel", "#saySciChk", "#nOptSel", "#distSel", "#lenSel", "#localeSel", "#sciChk"]) {
+  for (const id of ["#modeSel", "#soundTypeSel", "#photoSexSel", "#photoCountSel", "#clipSel", "#listenMaxSel", "#recsSel", "#saySel", "#saySciChk", "#nOptSel", "#distSel", "#lenSel", "#localeSel", "#sciChk"]) {
     $(id).addEventListener("change", readSettings);
   }
   document.addEventListener("keydown", onKey);
@@ -142,6 +143,7 @@ function readSettings() {
   settings.photoSex = $("#photoSexSel").value;
   settings.photoCount = $("#photoCountSel").value;
   settings.clipSec = +$("#clipSel").value;
+  settings.listenMax = +$("#listenMaxSel").value;
   settings.recsPerSpecies = +$("#recsSel").value;
   settings.sayWhen = $("#saySel").value;
   settings.saySci = $("#saySciChk").checked;
@@ -960,9 +962,12 @@ async function startListening(fromLiked = false) {
     order = shuffle(activeSpecies());
   }
   if (!order.length) return;
+  const max = settings.listenMax || 0;   // 0 = all, round after round
+  if (max) order = order.slice(0, max);
   show("listen");
-  Object.assign(listen, { on: true, order, idx: 0, paused: false, skipped: 0, shownRec: null, cur: null });
-  $("#lStatus").textContent = window.speechSynthesis ? "" : "This browser can't speak, so names are only shown on screen.";
+  Object.assign(listen, { on: true, order, idx: 0, paused: false, skipped: 0, shownRec: null, cur: null, limited: !!max, fromLiked });
+  listen.note = window.speechSynthesis ? "" : "This browser can't speak, so names are only shown on screen.";
+  $("#lStatus").textContent = listen.note;
   window.speechSynthesis?.getVoices();   // starts loading the voice list
   setPauseUi();
   keepAwake(true);
@@ -1006,7 +1011,11 @@ async function playListenItem(i) {
   const alive = () => listen.on && my === listen.token;
   window.speechSynthesis?.cancel();
   $("#lAud").pause();
-  if (i >= listen.order.length) { listen.order = shuffle(listen.order); i = 0; }   // next round, new order
+  if (i >= listen.order.length) {
+    if (listen.limited) return finishListen();
+    listen.order = shuffle(listen.order); i = 0;   // next round, new order
+  }
+  $("#lStatus").textContent = listen.note || "";
   if (i < 0) i = 0;
   listen.idx = i;
   const sp = listen.order[i];
@@ -1036,6 +1045,19 @@ async function playListenItem(i) {
     await hold(1300, alive);
   }
   if (alive()) playListenItem(i + 1);
+}
+
+/** End of a set with a chosen number of species: offer the same species again, or a new set. */
+function finishListen() {
+  listen.phase = ""; listen.cur = null; syncHearts();
+  $("#lAud").pause();
+  if (navigator.mediaSession) navigator.mediaSession.playbackState = "paused";
+  const n = listen.order.length;
+  $("#lPrompt").textContent = "Done";
+  $("#lName").innerHTML = `<div class="reveal-text">You heard ${n} species.</div>`;
+  $("#lStatus").innerHTML = `<button class="btn primary" id="lAgainBtn">Play these again</button> <button class="btn" id="lNewBtn">New set</button>`;
+  $("#lAgainBtn").onclick = () => { listen.order = shuffle(listen.order); listen.skipped = 0; listen.paused = false; setPauseUi(); playListenItem(0); };
+  $("#lNewBtn").onclick = () => startListening(listen.fromLiked);
 }
 
 function renderListen(sp, rec, revealed, thumb, j = 0, total = 1) {

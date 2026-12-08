@@ -1,0 +1,784 @@
+import {
+  ebirdHtml, parseSpeciesPage, parseRegionList, taxonomyFor, fullTaxonomy,
+  hotspotsNear, recentSpeciesNear, geocode, parseCoords, birdListPath,
+  photoUrl, audioUrl, spectrogramUrl, speciesUrl, assetLabel,
+} from "./ebird.js";
+
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+
+// ---------- storage ----------
+const store = {
+  get: async (k, d) => ((await chrome.storage.local.get(k))[k] ?? d),
+  set: (k, v) => chrome.storage.local.set({ [k]: v }),
+};
+const MEDIA_TTL = 30 * 24 * 3600 * 1000;
+const MEDIA_VERSION = 2;   // bump when the cached media format changes
+
+// ---------- state ----------
+const settings = {
+  source: "region", region: "", listText: "",
+  mode: "photo", soundType: "all", nOptions: 4, distractors: "family", length: 20,
+  locale: "en", showSci: true, excludedSpecies: [], excludedFamilies: [],
+  place: null, placeKind: "recent", radius: 10, hotspot: "",
+};
+let apiKey = "";              // the user's eBird API key; stored separately from settings, only in this browser
+let nearbyHotspots = [];
+let pool = null;              // { label, locale, species: [{code, comName, sciName, family, familyCode, order}] }
+const mediaMem = new Map();   // code -> {photos, audio}
+const noMedia = { photo: new Set(), audio: new Set() };
+let stats = {};               // code -> {photo:[seen,right], audio:[seen,right]}
+
+let session = null;
+
+// ---------- site access (Firefox asks the user to grant it) ----------
+const ORIGINS = chrome.runtime.getManifest().host_permissions;
+const hasAccess = () => chrome.permissions.contains({ origins: ORIGINS });
+
+async function checkAccess() {
+  const ok = await hasAccess();
+  $("#permCard").hidden = ok;
+  return ok;
+}
+
+async function requestAccess() {
+  // Must run directly from the click, so no awaits before the request.
+  const granted = await chrome.permissions.request({ origins: ORIGINS });
+  await checkAccess();
+  if (!granted) status("Without access to eBird the quiz can't load species. Tap \"Allow access\" to try again.", "err");
+}
+
+async function ensureAccess() {
+  if (await checkAccess()) return true;
+  status("First allow access to eBird (button at the top).", "err");
+  $("#permCard").scrollIntoView({ behavior: "smooth" });
+  return false;
+}
+
+// ---------- setup screen ----------
+async function init() {
+  $("#permBtn").addEventListener("click", requestAccess);
+  checkAccess();
+
+  Object.assign(settings, await store.get("settings", {}));
+  stats = await store.get("stats", {});
+  pool = await store.get("pool", null);
+  apiKey = await store.get("ebirdApiKey", "");
+
+  $("#regionInput").value = settings.region;
+  $("#listInput").value = settings.listText;
+  $("#modeSel").value = settings.mode;
+  $("#soundTypeSel").value = settings.soundType;
+  syncSoundField();
+  $("#nOptSel").value = String(settings.nOptions);
+  $("#distSel").value = settings.distractors;
+  $("#lenSel").value = String(settings.length);
+  $("#localeSel").value = settings.locale;
+  $("#sciChk").checked = settings.showSci;
+  setSource(settings.source);
+  initPlace();
+  if (pool) showPool();
+
+  $$(".seg-btn").forEach((b) => b.addEventListener("click", () => setSource(b.dataset.source)));
+  $("#loadRegionBtn").addEventListener("click", loadRegion);
+  $("#regionInput").addEventListener("keydown", (e) => { if (e.key === "Enter") loadRegion(); });
+  $("#loadListBtn").addEventListener("click", loadList);
+  $("#familySearch").addEventListener("input", filterFamilies);
+  $("#famAll").addEventListener("click", () => setAllFamilies(true));
+  $("#famNone").addEventListener("click", () => setAllFamilies(false));
+  $("#startBtn").addEventListener("click", () => startQuiz());
+  $("#quitBtn").addEventListener("click", endQuiz);
+  $("#nextBtn").addEventListener("click", nextQuestion);
+  $("#againBtn").addEventListener("click", () => startQuiz());
+  $("#missedBtn").addEventListener("click", () => startQuiz(session.missed.map((m) => m.target.code)));
+  $("#setupBtn").addEventListener("click", () => show("setup"));
+  for (const id of ["#modeSel", "#soundTypeSel", "#nOptSel", "#distSel", "#lenSel", "#localeSel", "#sciChk"]) {
+    $(id).addEventListener("change", readSettings);
+  }
+  document.addEventListener("keydown", onKey);
+}
+
+function setSource(src) {
+  settings.source = src;
+  $$(".seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.source === src));
+  $("#srcRegion").hidden = src !== "region";
+  $("#srcList").hidden = src !== "list";
+  $("#srcPlace").hidden = src !== "place";
+}
+
+function readSettings() {
+  settings.mode = $("#modeSel").value;
+  settings.soundType = $("#soundTypeSel").value;
+  syncSoundField();
+  settings.nOptions = +$("#nOptSel").value;
+  settings.distractors = $("#distSel").value;
+  settings.length = +$("#lenSel").value;
+  settings.locale = $("#localeSel").value;
+  settings.showSci = $("#sciChk").checked;
+  settings.region = $("#regionInput").value.trim().toUpperCase();
+  settings.listText = $("#listInput").value;
+  store.set("settings", settings);
+}
+
+function status(msg, kind = "") {
+  const el = $("#poolStatus");
+  el.textContent = msg;
+  el.className = "status " + kind;
+}
+
+function toSpecies(t) {
+  return { code: t.speciesCode, comName: t.comName, sciName: t.sciName, family: t.familyComName || "Other", familyCode: t.familyCode || "", order: t.order || "", taxonOrder: t.taxonOrder || 0 };
+}
+
+async function loadRegion() {
+  readSettings();
+  if (!(await ensureAccess())) return;
+  const code = settings.region;
+  if (!/^([A-Z]{2}(-[A-Z0-9]{1,4}(-[A-Z0-9]{1,4})?)?|L\d+)$/.test(code)) { status("That doesn't look like an eBird region code (e.g. CR, CR-SJ, US-NY-061, or a hotspot such as L1468729).", "err"); return; }
+  const btn = $("#loadRegionBtn"); btn.disabled = true;
+  try {
+    status("Reading the eBird bird list for " + code + "…");
+    const { title, codes } = parseRegionList(await ebirdHtml(birdListPath(code)));
+    if (!codes.length) throw new Error("No species found. Check the code, and that you can open ebird.org" + birdListPath(code) + ".");
+    status(`Found ${codes.length} taxa. Getting names…`);
+    pool = { label: title || code, locale: settings.locale, species: await speciesFromCodes(codes) };
+    settings.excludedSpecies = [];
+    await savePool();
+    showPool();
+  } catch (e) {
+    console.error(e); status(e.message || String(e), "err");
+  } finally { btn.disabled = false; }
+}
+
+/** Turn eBird taxon codes into species for the pool. Subspecies groups and forms count as their species. */
+async function speciesFromCodes(codes) {
+  const taxa = await taxonomyFor(codes, settings.locale);
+  const species = new Map(taxa.filter((t) => t.category === "species").map((t) => [t.speciesCode, t]));
+  const parents = [...new Set(taxa.filter((t) => t.category !== "species" && t.reportAs).map((t) => t.reportAs))]
+    .filter((c) => !species.has(c));
+  if (parents.length) {
+    for (const t of await taxonomyFor(parents, settings.locale)) if (t.category === "species") species.set(t.speciesCode, t);
+  }
+  return [...species.values()].sort((a, b) => a.taxonOrder - b.taxonOrder).map(toSpecies);
+}
+
+// ---------- place or coordinates ----------
+function initPlace() {
+  const showKey = () => {
+    $("#keyEdit").hidden = !!apiKey;
+    $("#keySaved").hidden = !apiKey;
+    $("#apiKeyInput").value = "";
+  };
+  showKey();
+  $("#saveKeyBtn").addEventListener("click", async () => {
+    const k = $("#apiKeyInput").value.trim();
+    if (!/^[A-Za-z0-9-]{8,64}$/.test(k)) { status("That doesn't look like an eBird API key.", "err"); return; }
+    apiKey = k; await store.set("ebirdApiKey", k); showKey();
+    status("eBird API key saved.", "ok");
+    if (settings.place && settings.placeKind === "hotspot") refreshHotspots();
+  });
+  $("#changeKeyBtn").addEventListener("click", () => { $("#keyEdit").hidden = false; $("#keySaved").hidden = true; $("#apiKeyInput").focus(); });
+
+  $("#placeSearchBtn").addEventListener("click", searchPlace);
+  $("#placeInput").addEventListener("keydown", (e) => { if (e.key === "Enter") searchPlace(); });
+  $("#myLocBtn").addEventListener("click", useMyLocation);
+  $("#placeKindSel").value = settings.placeKind;
+  $("#radiusSel").value = String(settings.radius);
+  $("#placeKindSel").addEventListener("change", () => { settings.placeKind = $("#placeKindSel").value; store.set("settings", settings); syncPlaceKind(); });
+  $("#radiusSel").addEventListener("change", () => { settings.radius = +$("#radiusSel").value; store.set("settings", settings); if (settings.placeKind === "hotspot") refreshHotspots(); });
+  $("#hotspotSel").addEventListener("change", () => { settings.hotspot = $("#hotspotSel").value; store.set("settings", settings); });
+  $("#loadPlaceBtn").addEventListener("click", loadPlace);
+  if (settings.place) { $("#placeInput").value = settings.place.name; choosePlace(settings.place, false); }
+}
+
+function syncPlaceKind() {
+  const hs = settings.placeKind === "hotspot";
+  $("#hotspotField").hidden = !hs;
+  if (hs && settings.place && !nearbyHotspots.length) refreshHotspots();
+}
+
+async function searchPlace() {
+  const text = $("#placeInput").value.trim();
+  if (!text) return;
+  const c = parseCoords(text);
+  if (c) { choosePlace({ name: `${c.lat.toFixed(4)}, ${c.lng.toFixed(4)}`, ...c }); return; }
+  if (!(await ensureAccess())) return;
+  $("#placeResults").innerHTML = "";
+  status("Searching for “" + text + "”…");
+  try {
+    const found = await geocode(text, settings.locale.split("_")[0]);
+    if (!found.length) { status("No place found with that name. Try adding the country, or type coordinates.", "err"); return; }
+    status(found.length === 1 ? "" : "Pick the right place:");
+    if (found.length === 1) { choosePlace(found[0]); return; }
+    $("#placeResults").innerHTML = found.map((p, i) => `<button data-i="${i}">${esc(p.name)}</button>`).join("");
+    $$("#placeResults button").forEach((b) => b.addEventListener("click", () => choosePlace(found[+b.dataset.i])));
+  } catch (e) { console.error(e); status(e.message || String(e), "err"); }
+}
+
+function useMyLocation() {
+  if (!navigator.geolocation) { status("This browser can't share your location.", "err"); return; }
+  status("Getting your location…");
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      const lat = pos.coords.latitude, lng = pos.coords.longitude;
+      $("#placeInput").value = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+      choosePlace({ name: `My location (${lat.toFixed(4)}, ${lng.toFixed(4)})`, lat, lng });
+      status("");
+    },
+    (err) => status("Couldn't get your location: " + err.message, "err"),
+    { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 },
+  );
+}
+
+function choosePlace(place, save = true) {
+  settings.place = { name: place.name, lat: place.lat, lng: place.lng };
+  if (save) { settings.hotspot = ""; store.set("settings", settings); }
+  nearbyHotspots = [];
+  $("#placeResults").innerHTML = "";
+  $("#placeLabel").textContent = place.name;
+  $("#placeChosen").hidden = false;
+  $("#hotspotSel").innerHTML = "";
+  syncPlaceKind();
+}
+
+async function refreshHotspots() {
+  const sel = $("#hotspotSel");
+  if (!apiKey) { sel.innerHTML = `<option value="">Add your eBird API key first</option>`; return; }
+  if (!(await ensureAccess())) return;
+  sel.innerHTML = `<option value="">Finding hotspots…</option>`;
+  try {
+    const { lat, lng } = settings.place;
+    nearbyHotspots = await hotspotsNear(lat, lng, settings.radius, apiKey);
+    if (!nearbyHotspots.length) { sel.innerHTML = `<option value="">No hotspots within ${settings.radius} km. Try a larger distance.</option>`; return; }
+    sel.innerHTML = nearbyHotspots.map((h) =>
+      `<option value="${esc(h.locId)}">${esc(h.locName)} · ${h.numSpeciesAllTime ?? "?"} species · ${h.km.toFixed(1)} km</option>`).join("");
+    if (nearbyHotspots.some((h) => h.locId === settings.hotspot)) sel.value = settings.hotspot;
+    settings.hotspot = sel.value;
+    store.set("settings", settings);
+  } catch (e) {
+    console.error(e);
+    sel.innerHTML = `<option value="">Couldn't load hotspots</option>`;
+    status(e.message || String(e), "err");
+    if (e.needsKey) $("#changeKeyBtn").click();
+  }
+}
+
+async function loadPlace() {
+  readSettings();
+  if (!settings.place) { status("Search for a place first.", "err"); return; }
+  if (!(await ensureAccess())) return;
+  const btn = $("#loadPlaceBtn"); btn.disabled = true;
+  try {
+    let codes, label;
+    if (settings.placeKind === "hotspot") {
+      const locId = $("#hotspotSel").value;
+      if (!locId) throw new Error(apiKey ? "Pick a hotspot first." : "Add your eBird API key first.");
+      status("Reading the hotspot's bird list…");
+      const parsed = parseRegionList(await ebirdHtml(birdListPath(locId)));
+      codes = parsed.codes;
+      label = parsed.title || nearbyHotspots.find((h) => h.locId === locId)?.locName || locId;
+    } else {
+      status(`Getting birds reported within ${settings.radius} km in the last 30 days…`);
+      codes = await recentSpeciesNear(settings.place.lat, settings.place.lng, settings.radius, apiKey);
+      const nm = settings.place.name;
+      const short = parseCoords(nm) || /^My location/.test(nm) ? nm : nm.split(",")[0];
+      label = `Within ${settings.radius} km of ${short} · last 30 days`;
+    }
+    if (!codes.length) throw new Error("eBird has no birds for this place and setting. Try a larger distance or another hotspot.");
+    status(`Found ${codes.length} taxa. Getting names…`);
+    pool = { label, locale: settings.locale, species: await speciesFromCodes(codes) };
+    settings.excludedSpecies = [];
+    await savePool();
+    showPool();
+  } catch (e) {
+    console.error(e); status(e.message || String(e), "err");
+    if (e.needsKey) $("#changeKeyBtn").click();
+  } finally { btn.disabled = false; }
+}
+
+async function loadList() {
+  readSettings();
+  if (!(await ensureAccess())) return;
+  const tokens = settings.listText.split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean);
+  if (!tokens.length) { status("Add at least a few species.", "err"); return; }
+  const btn = $("#loadListBtn"); btn.disabled = true;
+  try {
+    const codes = new Set(), names = [];
+    for (const t of tokens) {
+      const m = t.match(/\/species\/([a-z0-9]+)/i);
+      if (m) codes.add(m[1].toLowerCase());
+      else if (/^[a-z0-9]{4,8}$/.test(t)) codes.add(t);
+      else names.push(t);
+    }
+    const unknown = [];
+    if (names.length) {
+      status("Matching names against the eBird taxonomy…");
+      const all = await fullTaxonomy("en");
+      const idx = new Map();
+      for (const t of all) { idx.set(t.comName.toLowerCase(), t.speciesCode); idx.set(t.sciName.toLowerCase(), t.speciesCode); }
+      for (const n of names) { const c = idx.get(n.toLowerCase()); if (c) codes.add(c); else unknown.push(n); }
+    }
+    status("Getting names…");
+    const taxa = codes.size ? (await taxonomyFor([...codes], settings.locale)).filter((t) => t.category === "species") : [];  // exact codes only here
+    const found = new Set(taxa.map((t) => t.speciesCode));
+    for (const c of codes) if (!found.has(c)) unknown.push(c);
+    if (taxa.length < 2) throw new Error("Need at least 2 recognised species." + (unknown.length ? " Not recognised: " + unknown.join(", ") : ""));
+    pool = { label: "My list", locale: settings.locale, species: taxa.map(toSpecies) };
+    settings.excludedSpecies = [];
+    await savePool();
+    showPool(unknown.length ? "Not recognised: " + unknown.join(", ") : "");
+  } catch (e) {
+    console.error(e); status(e.message || String(e), "err");
+  } finally { btn.disabled = false; }
+}
+
+async function savePool() { await store.set("pool", pool); await store.set("settings", settings); }
+
+function showPool(extra = "") {
+  // Older versions stored excluded families; turn them into excluded species.
+  if (settings.excludedFamilies?.length) {
+    const fx = new Set(settings.excludedFamilies);
+    settings.excludedSpecies = [...new Set([...(settings.excludedSpecies || []),
+      ...pool.species.filter((s) => fx.has(s.family)).map((s) => s.code)])];
+    settings.excludedFamilies = [];
+    store.set("settings", settings);
+  }
+  const fams = new Map();
+  for (const s of pool.species) {
+    const f = fams.get(s.family) || { order: s.taxonOrder, species: [] };
+    f.species.push(s); f.order = Math.min(f.order, s.taxonOrder); fams.set(s.family, f);
+  }
+  const excl = new Set(settings.excludedSpecies || []);
+  $("#familyList").innerHTML = [...fams.entries()]
+    .sort((a, b) => a[1].order - b[1].order)
+    .map(([name, f]) => `
+      <div class="fam" data-name="${esc(name.toLowerCase())}">
+        <div class="fam-row">
+          <button class="twisty" aria-expanded="false" aria-label="Show species of ${esc(name)}">▸</button>
+          <label><input type="checkbox" class="famcb"> ${esc(name)}</label>
+          <span class="n"></span>
+        </div>
+        <div class="sp-list" hidden>${f.species.sort((a, b) => a.taxonOrder - b.taxonOrder).map((s) => `
+          <label class="sp" data-name="${esc((s.comName + " " + s.sciName).toLowerCase())}"><input type="checkbox" class="spcb" value="${esc(s.code)}" ${excl.has(s.code) ? "" : "checked"}> ${esc(s.comName)} <i>${esc(s.sciName)}</i></label>`).join("")}
+        </div>
+      </div>`).join("");
+
+  $$("#familyList .fam").forEach((fam) => {
+    fam.querySelector(".twisty").addEventListener("click", () => {
+      const open = fam.querySelector(".sp-list").hidden;
+      fam.dataset.open = open ? "1" : "";
+      setExpanded(fam, open);
+    });
+    fam.querySelector(".famcb").addEventListener("change", (e) => {
+      // A family box covers the species the search is showing (all of them when there is no search).
+      fam.querySelectorAll(".sp").forEach((l) => { if (!l.hidden) l.querySelector(".spcb").checked = e.target.checked; });
+      onSelectionChange();
+    });
+  });
+  $$("#familyList .spcb").forEach((cb) => cb.addEventListener("change", onSelectionChange));
+  $("#familySearch").value = "";
+  $("#familyBox").hidden = pool.species.length < 2;
+  syncFamRows();
+  updatePoolStatus(extra);
+}
+
+function setExpanded(fam, open) {
+  fam.querySelector(".sp-list").hidden = !open;
+  const t = fam.querySelector(".twisty");
+  t.textContent = open ? "▾" : "▸";
+  t.setAttribute("aria-expanded", String(open));
+}
+
+/** Update each family's box (ticked, partly ticked, or empty) and its "chosen / total" count. */
+function syncFamRows() {
+  $$("#familyList .fam").forEach((fam) => {
+    const cbs = [...fam.querySelectorAll(".spcb")];
+    const on = cbs.filter((c) => c.checked).length;
+    const fcb = fam.querySelector(".famcb");
+    fcb.checked = on === cbs.length;
+    fcb.indeterminate = on > 0 && on < cbs.length;
+    fam.querySelector(".n").textContent = on === cbs.length ? String(cbs.length) : `${on} of ${cbs.length}`;
+  });
+}
+
+function activeSpecies() {
+  const excl = new Set(settings.excludedSpecies || []);
+  return pool ? pool.species.filter((s) => !excl.has(s.code)) : [];
+}
+
+function updatePoolStatus(extra = "") {
+  const n = activeSpecies().length;
+  status(`${pool.label}: ${n} of ${pool.species.length} species selected.` + (extra ? " " + extra : ""), n >= 2 ? "ok" : "err");
+  $("#startBtn").disabled = n < 2;
+  $("#startHint").textContent = n < 2 ? "Select at least 2 species." : "";
+}
+
+function onSelectionChange() {
+  settings.excludedSpecies = $$("#familyList .spcb").filter((c) => !c.checked).map((c) => c.value);
+  store.set("settings", settings);
+  syncFamRows();
+  updatePoolStatus();
+}
+
+/** All / None: tick or untick every species the search is currently showing. */
+function setAllFamilies(on) {
+  $$("#familyList .fam").forEach((fam) => {
+    if (fam.hidden) return;
+    fam.querySelectorAll(".sp").forEach((l) => { if (!l.hidden) l.querySelector(".spcb").checked = on; });
+  });
+  onSelectionChange();
+}
+
+/** Search: a matching family shows all its species; otherwise matching species are shown inside their (opened) family. */
+function filterFamilies() {
+  const q = $("#familySearch").value.trim().toLowerCase();
+  $$("#familyList .fam").forEach((fam) => {
+    const sps = [...fam.querySelectorAll(".sp")];
+    if (!q) {
+      fam.hidden = false; sps.forEach((l) => (l.hidden = false));
+      setExpanded(fam, fam.dataset.open === "1");
+      return;
+    }
+    if (fam.dataset.name.includes(q)) {
+      fam.hidden = false; sps.forEach((l) => (l.hidden = false));
+      setExpanded(fam, fam.dataset.open === "1");
+      return;
+    }
+    let any = false;
+    sps.forEach((l) => { l.hidden = !l.dataset.name.includes(q); any ||= !l.hidden; });
+    fam.hidden = !any;
+    if (any) setExpanded(fam, true);
+  });
+}
+
+function syncSoundField() {
+  $("#soundTypeField").hidden = $("#modeSel").value === "photo";
+}
+
+/** Does a recording fit the chosen sound filter? "both" (song and calls) fits either. */
+function soundMatches(a) {
+  const want = settings.soundType || "all";
+  if (want === "all") return true;
+  return a.soundType === want || a.soundType === "both";
+}
+
+// ---------- media ----------
+async function getMedia(code) {
+  if (mediaMem.has(code)) return mediaMem.get(code);
+  const cached = await store.get("m_" + code, null);
+  if (cached && cached.v === MEDIA_VERSION && Date.now() - cached.t < MEDIA_TTL) { mediaMem.set(code, cached); return cached; }
+  const parsed = parseSpeciesPage(await ebirdHtml(`/species/${code}`), code);
+  const rec = { v: MEDIA_VERSION, t: Date.now(), photos: parsed.photos, audio: parsed.audio };
+  mediaMem.set(code, rec);
+  store.set("m_" + code, rec);
+  return rec;
+}
+
+// ---------- question generation ----------
+function weightFor(code, kind) {
+  const s = stats[code]?.[kind];
+  if (!s || !s[0]) return 2.5;                       // never seen: show soon
+  const missRate = (s[0] - s[1] + 0.5) / (s[0] + 1);
+  return 0.6 + 5 * missRate;                         // missed species come back more often
+}
+
+function weightedPick(list, kind) {
+  const w = list.map((s) => weightFor(s.code, kind));
+  let r = Math.random() * w.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < list.length; i++) { r -= w[i]; if (r <= 0) return list[i]; }
+  return list[list.length - 1];
+}
+
+function pickDistractors(target, n) {
+  const others = session.distractorPool.filter((s) => s.code !== target.code);
+  if (settings.distractors === "random") return shuffle(others).slice(0, n);
+  const fam = shuffle(others.filter((s) => s.family === target.family));
+  const ord = shuffle(others.filter((s) => s.family !== target.family && s.order && s.order === target.order));
+  const rest = shuffle(others.filter((s) => s.family !== target.family && s.order !== target.order));
+  return [...fam, ...ord, ...rest].slice(0, n);
+}
+
+async function makeQuestion() {
+  for (let attempt = 0; attempt < 25; attempt++) {
+    const kind = settings.mode === "mixed" ? pick(["photo", "audio"]) : settings.mode;
+    const usable = session.targets.filter((s) => !noMedia[kind].has(s.code));
+    const last = session.recent[session.recent.length - 1];
+    let cands = usable.filter((s) => !session.recent.includes(s.code));
+    if (!cands.length) cands = usable.filter((s) => s.code !== last);   // at least never repeat the bird just asked
+    if (!cands.length) cands = usable;
+    if (!cands.length) {
+      if (settings.mode === "mixed" && session.targets.some((s) => !noMedia.photo.has(s.code) || !noMedia.audio.has(s.code))) continue;
+      const what = kind === "photo" ? "photos" : { song: "song recordings", call: "call recordings" }[settings.soundType] || "recordings";
+      throw new Error(`None of the selected species has ${what} on its eBird page.`);
+    }
+    const target = weightedPick(cands, kind);
+    let media;
+    try { media = await getMedia(target.code); }
+    catch (e) { if (e.notFound) { noMedia.photo.add(target.code); noMedia.audio.add(target.code); continue; } throw e; }
+    const list = kind === "photo" ? media.photos : media.audio.filter(soundMatches);
+    if (!list.length) { noMedia[kind].add(target.code); continue; }
+    const asset = pick(list);
+    const options = shuffle([target, ...pickDistractors(target, settings.nOptions - 1)]);
+    if (kind === "photo") { const img = new Image(); img.src = photoUrl(asset.id); }
+    if (media.photos[0]) { const th = new Image(); th.src = photoUrl(media.photos[0].id, 320); }   // picture for the answer box
+    return { target, kind, asset, options };
+  }
+  throw new Error("Couldn't find enough media for these species. Try a larger list or a different quiz type.");
+}
+
+// ---------- quiz flow ----------
+function show(screen) {
+  for (const s of ["setup", "quiz", "results"]) $("#" + s).hidden = s !== screen;
+  $("#hud").hidden = screen !== "quiz";
+  $("#progressWrap").hidden = screen !== "quiz";
+  if (screen !== "quiz") stopAudio();
+  window.scrollTo(0, 0);
+}
+
+async function startQuiz(onlyCodes = null) {
+  readSettings();
+  if (!pool) return;
+  if (!(await ensureAccess())) { show("setup"); return; }
+  if (pool.locale !== settings.locale) {
+    try {
+      const taxa = await taxonomyFor(pool.species.map((s) => s.code), settings.locale);
+      const byCode = new Map(taxa.map((t) => [t.speciesCode, t]));
+      pool.species = pool.species.map((s) => (byCode.has(s.code) ? toSpecies(byCode.get(s.code)) : s));
+      pool.locale = settings.locale;
+      await savePool();
+    } catch (e) { console.warn("Could not translate names", e); }
+  }
+  noMedia.photo.clear(); noMedia.audio.clear();
+  const act = activeSpecies();
+  const targets = onlyCodes ? pool.species.filter((s) => onlyCodes.includes(s.code)) : act;
+  const carried = session?.recent ? [...session.recent] : [];
+  const lastMissed = session?.missed?.at(-1)?.target.code;
+  if (onlyCodes && lastMissed) { carried.splice(carried.indexOf(lastMissed) >>> 0, 1); carried.push(lastMissed); }
+  session = {
+    targets, distractorPool: act.length >= settings.nOptions ? act : pool.species,
+    // Carry over the last questions asked, so a new round (e.g. practising misses) doesn't open with the bird just seen.
+    recent: carried, asked: 0, right: 0, streak: 0, missed: [], current: null, answered: false,
+    total: onlyCodes ? Math.max(targets.length * 2, 5) : settings.length, upcoming: null,
+  };
+  show("quiz");
+  updateHud();
+  session.upcoming = makeQuestion();
+  nextQuestion();
+}
+
+async function nextQuestion() {
+  if (session.total && session.asked >= session.total) return endQuiz();
+  stopAudio();
+  $("#nextBtn").hidden = true;
+  $("#reveal").hidden = true;
+  $("#options").innerHTML = "";
+  $("#media").innerHTML = "";
+  $("#credit").textContent = "";
+  $("#prompt").textContent = "";
+  const slow = setTimeout(() => { $("#loading").hidden = false; $("#loadingMsg").textContent = "Loading from eBird…"; }, 250);
+  let q;
+  try { q = await session.upcoming; }
+  catch (e) {
+    clearTimeout(slow);
+    $("#loading").hidden = false;
+    $("#loadingMsg").innerHTML = esc(e.message || String(e)) + ' <button class="link" id="retryBtn">Retry</button>';
+    $("#retryBtn").onclick = () => { session.upcoming = makeQuestion(); nextQuestion(); };
+    return;
+  }
+  clearTimeout(slow);
+  $("#loading").hidden = true;
+  session.current = q;
+  session.answered = false;
+  session.recent.push(q.target.code);
+  const keep = Math.min(6, Math.floor(session.targets.length / 2));
+  while (session.recent.length > keep) session.recent.shift();
+  renderQuestion(q);
+  session.upcoming = makeQuestion();       // prefetch the next one while the user thinks
+  session.upcoming.catch(() => {});
+}
+
+function renderQuestion(q) {
+  const credit = `${q.kind === "photo" ? "Photo" : "Recording"}: ${q.asset.credit || "unknown"} · Macaulay Library`;
+  if (q.kind === "photo") {
+    $("#prompt").textContent = "Which bird is this?";
+    $("#media").innerHTML = `<img class="photo" src="${photoUrl(q.asset.id)}" alt="Bird to identify">`;
+  } else {
+    const lbl = assetLabel(q.asset, settings.locale);
+    $("#prompt").innerHTML = `Which bird is this? ${lbl ? `<span class="chip">${esc(lbl)}</span>` : ""}`;
+    $("#media").innerHTML = `
+      <div class="audio-box">
+        <audio id="aud" preload="auto" src="${audioUrl(q.asset.id)}"></audio>
+        <div id="specSlot"></div>
+        <div class="aud-ctl">
+          <button class="ctl-btn" id="playBtn" aria-label="Pause" title="Play / pause (space)">❚❚</button>
+          <button class="ctl-btn" id="restartBtn" aria-label="Play from the start" title="From the start (R)">↺</button>
+          <span class="aud-time" id="audTime">0:00 / 0:00</span>
+          <input type="range" id="volSlider" class="vol" min="0" max="1" step="0.05" aria-label="Volume" title="Volume">
+        </div>
+      </div>`;
+    const aud = $("#aud");
+    const pb = $("#playBtn");
+    const fmt = (t) => (isFinite(t) ? `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}` : "0:00");
+    const timeEl = $("#audTime");   // keep the element: events can still fire after the next question replaces it
+    const showTime = () => { timeEl.textContent = `${fmt(aud.currentTime)} / ${fmt(aud.duration)}`; };
+    pb.onclick = () => (aud.paused ? aud.play().catch(() => {}) : aud.pause());
+    $("#restartBtn").onclick = () => { aud.currentTime = 0; aud.play().catch(() => {}); };
+    aud.onplay = () => { pb.textContent = "❚❚"; pb.setAttribute("aria-label", "Pause"); };
+    aud.onpause = aud.onended = () => { pb.textContent = "▶"; pb.setAttribute("aria-label", "Play"); };
+    aud.ontimeupdate = aud.onloadedmetadata = aud.ondurationchange = showTime;
+    const vol = $("#volSlider");
+    vol.value = String(settings.volume ?? 1);
+    aud.volume = +vol.value;
+    vol.oninput = () => { aud.volume = +vol.value; settings.volume = aud.volume; store.set("settings", settings); };
+    showSpectrogram($("#specSlot"), q.asset.id, aud);
+    aud.play().catch(() => {});
+  }
+  $("#credit").textContent = credit;
+  $("#options").innerHTML = q.options.map((s, i) => `
+    <button class="opt" data-code="${esc(s.code)}">
+      <span class="num">${i + 1}</span>
+      <span class="nm"><span class="com">${esc(s.comName)}</span>${settings.showSci ? `<span class="sci">${esc(s.sciName)}</span>` : ""}</span>
+    </button>`).join("");
+  $$(".opt").forEach((b) => b.addEventListener("click", () => answer(b.dataset.code)));
+}
+
+function answer(code) {
+  const q = session.current;
+  if (!q || session.answered) return;
+  session.answered = true;
+  session.asked++;
+  const ok = code === q.target.code;
+  if (ok) { session.right++; session.streak++; } else { session.streak = 0; session.missed.push({ ...q, chosen: code }); }
+
+  const s = (stats[q.target.code] ||= {});
+  const k = (s[q.kind] ||= [0, 0]);
+  k[0]++; if (ok) k[1]++;
+  store.set("stats", stats);
+
+  $$(".opt").forEach((b) => {
+    b.disabled = true;
+    if (b.dataset.code === q.target.code) b.classList.add("correct");
+    else if (b.dataset.code === code) b.classList.add("wrong");
+    else b.classList.add("dim");
+  });
+  const chosen = q.options.find((o) => o.code === code);
+  const t = q.target;
+  const rv = $("#reveal");
+  rv.className = "reveal" + (ok ? "" : " bad");
+  // A small picture of the right species: its first eBird photo (usually an adult), linked to the species page.
+  const thumb = mediaMem.get(t.code)?.photos?.[0];
+  const thumbHtml = thumb
+    ? `<a class="reveal-thumb" href="${speciesUrl(t.code)}" target="_blank" rel="noopener"
+         title="${esc([assetLabel(thumb, settings.locale), thumb.credit && "Photo: " + thumb.credit].filter(Boolean).join(" · "))}">
+         <img src="${photoUrl(thumb.id, 320)}" alt="${esc(t.comName)}"></a>`
+    : "";
+  rv.innerHTML = `${thumbHtml}<div class="reveal-text">
+    <div class="verdict">${ok ? "Correct!" : `Not quite. That was not ${esc(chosen?.comName || "it")}.`}</div>
+    <div><strong>${esc(t.comName)}</strong> <i>${esc(t.sciName)}</i>${assetLabel(q.asset, settings.locale) ? ` · ${esc(assetLabel(q.asset, settings.locale))}` : ""}</div>
+    <div class="muted">${esc([q.asset.credit, q.asset.where, q.asset.date].filter(Boolean).join(" · "))}</div>
+    <div class="links">
+      <a href="${speciesUrl(t.code)}" target="_blank" rel="noopener">eBird species page ↗</a>
+      ${q.asset.mlUrl ? `<a href="${esc(q.asset.mlUrl)}" target="_blank" rel="noopener">${esc(q.asset.ml || "Macaulay Library")} ↗</a>` : ""}
+    </div></div>`;
+  rv.hidden = false;
+  $("#nextBtn").hidden = false;
+  $("#nextBtn").textContent = session.total && session.asked >= session.total ? "See results ›" : "Next ›";
+  $("#nextBtn").focus();
+  updateHud();
+}
+
+function updateHud() {
+  $("#hudScore").textContent = `${session.right} / ${session.asked}` + (session.total ? ` of ${session.total}` : "");
+  $("#hudStreak").textContent = "🔥 " + session.streak;
+  $("#progressBar").style.width = session.total ? `${(100 * session.asked) / session.total}%` : "0";
+}
+
+/**
+ * Show the recording's spectrogram at full height in a strip that scrolls sideways
+ * (eBird's images are ~250 px per second, so squeezing them to fit makes them unreadable).
+ * A line follows playback and keeps itself in view; clicking the strip jumps to that point.
+ */
+function showSpectrogram(btn, assetId, aud) {
+  const wrap = document.createElement("div");
+  wrap.className = "spec-wrap";
+  wrap.innerHTML = `<div class="spec-inner"><img class="spec" src="${spectrogramUrl(assetId)}" alt="Spectrogram" draggable="false"><div class="playhead"></div></div>`;
+  btn.replaceWith(wrap);
+  const inner = wrap.querySelector(".spec-inner");
+  const head = wrap.querySelector(".playhead");
+  let userScrolledAt = 0;
+
+  const place = () => {
+    if (!aud.duration || !isFinite(aud.duration)) return;
+    const x = (aud.currentTime / aud.duration) * inner.offsetWidth;
+    head.style.transform = `translateX(${x}px)`;
+    // Follow the playhead, unless the user scrolled by hand in the last 2 seconds.
+    if (!aud.paused && Date.now() - userScrolledAt > 2000) {
+      const left = wrap.scrollLeft, w = wrap.clientWidth;
+      if (x < left + 0.1 * w || x > left + 0.7 * w) wrap.scrollLeft = x - 0.3 * w;
+    }
+  };
+  const tick = () => { if (!wrap.isConnected) return; place(); requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+
+  wrap.addEventListener("wheel", () => { userScrolledAt = Date.now(); }, { passive: true });
+  wrap.addEventListener("touchstart", () => { userScrolledAt = Date.now(); }, { passive: true });
+  // Mouse wheel scrolls sideways, which is the only direction this strip moves.
+  wrap.addEventListener("wheel", (e) => {
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { wrap.scrollLeft += e.deltaY; e.preventDefault(); }
+  }, { passive: false });
+  inner.addEventListener("click", (e) => {
+    if (!aud.duration || !isFinite(aud.duration)) return;
+    const r = inner.getBoundingClientRect();
+    aud.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * aud.duration;
+    if (aud.paused) aud.play().catch(() => {});
+    userScrolledAt = 0;
+  });
+}
+
+function stopAudio() { const a = $("#aud"); if (a) { a.pause(); a.removeAttribute("src"); a.load(); } }
+
+async function endQuiz() {
+  stopAudio();
+  show("results");
+  const pct = session.asked ? Math.round((100 * session.right) / session.asked) : 0;
+  $("#bigScore").textContent = `${session.right} / ${session.asked}`;
+  $("#resultMsg").textContent = session.asked === 0 ? "No questions answered."
+    : pct === 100 ? "Perfect score!" : pct >= 80 ? `${pct}%. Great work.` : pct >= 50 ? `${pct}%. Getting there.` : `${pct}%. Keep practicing; species you miss come up more often.`;
+  $("#missedBtn").hidden = !session.missed.length;
+  $("#missedWrap").hidden = !session.missed.length;
+  const seen = new Set();
+  const cards = [];
+  for (const m of session.missed) {
+    if (seen.has(m.target.code)) continue;
+    seen.add(m.target.code);
+    const media = mediaMem.get(m.target.code);
+    const thumb = m.kind === "photo" ? m.asset.id : media?.photos?.[0]?.id;
+    const chosen = m.options.find((o) => o.code === m.chosen);
+    cards.push(`
+      <a class="missed" href="${speciesUrl(m.target.code)}" target="_blank" rel="noopener">
+        ${thumb ? `<img src="${photoUrl(thumb, 480)}" alt="">` : `<img alt="">`}
+        <div class="txt"><strong>${esc(m.target.comName)}</strong><br><i>${esc(m.target.sciName)}</i>
+        <div class="tag">${m.kind === "audio" ? "🔊 " : "📷 "}You said: ${esc(chosen?.comName || "?")}</div></div>
+      </a>`);
+  }
+  $("#missedList").innerHTML = cards.join("");
+}
+
+function onKey(e) {
+  if ($("#quiz").hidden || e.target.matches("input, textarea, select")) return;
+  if (/^[1-6]$/.test(e.key) && !session.answered) {
+    const b = $$(".opt")[+e.key - 1]; if (b) b.click();
+  } else if ((e.key === "Enter" || e.key === " ") && session.answered && !$("#nextBtn").hidden) {
+    e.preventDefault(); $("#nextBtn").click();
+  } else if (e.key === " " && $("#aud")) {
+    e.preventDefault();
+    const a = $("#aud"); if (a.paused) a.play().catch(() => {}); else a.pause();
+  } else if (e.key.toLowerCase() === "r") {
+    const a = $("#aud"); if (a) { a.currentTime = 0; a.play().catch(() => {}); }
+  }
+}
+
+init();

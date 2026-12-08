@@ -1,0 +1,70 @@
+# Bird ID Quiz
+
+A free browser extension for practicing bird identification by sight and sound. It quizzes you with the
+curated photos and recordings shown on each [eBird](https://ebird.org) species page (from the
+[Macaulay Library](https://www.macaulaylibrary.org/) at the Cornell Lab of Ornithology).
+
+- **Photo, sound, or mixed quizzes** with 3–6 answer choices; wrong answers can come from the same family.
+- **Songs, calls, or both**, labelled the way eBird labels them ("Dawn song", "Flight calls" …),
+  with a scrollable spectrogram that follows the sound.
+- **Choose what to study:** an eBird region or hotspot, a place name or coordinates (birds reported nearby,
+  or a nearby hotspot's list), or your own list of species. Then narrow it down by family or single species.
+- **Names in several languages**, including Costa Rican Spanish.
+- Species you miss come up more often, and you can practise just the ones you missed.
+
+## Install (Chrome, Edge, Brave)
+1. **Download** this repository: green **Code** button → **Download ZIP** (or the zip from the latest
+   [release](../../releases)). Unzip it somewhere you'll keep it.
+2. Open `chrome://extensions` (or `edge://extensions`, `brave://extensions`) and turn on **Developer mode**.
+3. Click **Load unpacked** and choose the unzipped folder (the one that contains `manifest.json`).
+4. Pin **Bird ID Quiz** from the puzzle-piece menu, then click its icon to open the quiz.
+
+To update later, download the new version, replace the folder's contents, and click the reload arrow
+on the extension's card in `chrome://extensions`.
+
+## Install in Firefox (computer)
+Open `about:debugging` → **This Firefox** → **Load Temporary Add-on…** → pick `manifest.json`.
+Firefox removes temporary add-ons when it closes. For a permanent install, the add-on has to be signed by
+Mozilla (free, and it can stay unlisted): see [Firefox Extension Workshop](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/).
+
+## Install on Android (Firefox Nightly)
+Firefox Nightly can install unsigned extensions:
+1. Install **Firefox Nightly** from the Play Store.
+2. Type `about:config` in the address bar, find `xpinstall.signatures.required`, and set it to **false**.
+3. Settings → About Firefox Nightly → tap the logo 5 times. Back in Settings, tap **Install extension from file**
+   and pick the zip of this repository.
+4. Open ⋮ → Extensions → **Bird ID Quiz**. If the quiz shows **Allow access**, tap it.
+
+## Use
+1. Open [ebird.org](https://ebird.org) once in the same browser, so its bot check has passed.
+2. Pick the species to study:
+   - **eBird region:** a region code (`CR`, `CR-SJ`, `US-NY-061` …) or a hotspot id (`L1468729`), as in eBird's URLs.
+   - **Place or coordinates:** a place name, coordinates such as `10.30, -84.81`, or your location. Choose birds
+     reported within 2–50 km in the last 30 days, or the all-time list of a nearby hotspot. This needs a free
+     eBird API key from [ebird.org/api/keygen](https://ebird.org/api/keygen), pasted once into the quiz.
+     The key is stored only in your browser and sent only to eBird.
+   - **My own list:** eBird species codes, species-page links, or exact English or scientific names.
+3. Optionally narrow the list by family or species, choose the quiz type and language, and start.
+
+Keys: `1`–`6` answer · `Enter` next · `Space` play/pause · `R` replay the sound.
+
+## How it works
+- ebird.org is behind a bot check, so an ordinary website can't read it. The extension reads eBird pages with
+  **your own browser session**: first with a direct request, then from inside an open ebird.org tab, and as a last
+  resort by loading the page in a background tab the extension opens itself. It never navigates your own tabs.
+- Photos and recordings load from the Macaulay Library's servers. Names, families and translations come from the
+  public eBird taxonomy API. Place names are looked up with OpenStreetMap (Nominatim).
+- Everything (settings, progress, cached media lists, your API key) stays in your browser's extension storage.
+  Nothing is sent anywhere else.
+
+## Files
+- `manifest.json`: extension manifest (Manifest V3; works in Chrome and Firefox)
+- `background.js`: opens the quiz when you click the icon
+- `ebird.js`: reads eBird pages and the eBird API, and parses the embedded `photoAssetsJson` / `audioAssetsJson`
+- `quiz.html`, `quiz.css`, `quiz.js`: the quiz
+
+## Media rights
+This project is not affiliated with or endorsed by eBird or the Cornell Lab of Ornithology. The photos and
+recordings belong to their contributors and are licensed through the Macaulay Library; they are not part of
+this repository. The quiz credits each item's author and links to its Macaulay Library page. Use it for personal
+study, and check the Cornell Lab's terms of use before redistributing it more widely.

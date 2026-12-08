@@ -1,0 +1,53 @@
+{
+  "manifest_version": 3,
+  "name": "Bird ID Quiz",
+  "short_name": "Bird ID Quiz",
+  "version": "0.2.0",
+  "description": "Practice identifying birds by sight and sound using the curated photos and recordings on eBird species pages.",
+  "permissions": [
+    "storage",
+    "scripting",
+    "tabs",
+    "unlimitedStorage",
+    "geolocation"
+  ],
+  "host_permissions": [
+    "https://ebird.org/*",
+    "https://api.ebird.org/*",
+    "https://cdn.download.ams.birds.cornell.edu/*",
+    "https://nominatim.openstreetmap.org/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "scripts": [
+      "background.js"
+    ]
+  },
+  "action": {
+    "default_title": "Open Bird ID Quiz",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "bird-id-quiz@marceloaraya.ucr",
+      "strict_min_version": "128.0",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
+      }
+    },
+    "gecko_android": {
+      "strict_min_version": "128.0"
+    }
+  }
+}

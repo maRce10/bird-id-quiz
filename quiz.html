@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bird ID Quiz</title>
+  <link rel="icon" href="icons/icon48.png">
+  <link rel="stylesheet" href="quiz.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><img src="icons/icon48.png" alt=""><span>Bird ID Quiz</span></div>
+    <div class="hud" id="hud" hidden>
+      <span id="hudScore">0 / 0</span>
+      <span id="hudStreak" title="Streak">🔥 0</span>
+      <button class="link" id="quitBtn">End quiz</button>
+    </div>
+  </header>
+  <div class="progress" id="progressWrap" hidden><div id="progressBar"></div></div>
+
+  <main>
+    <!-- ================= SETUP ================= -->
+    <section id="setup" class="screen">
+      <h1>Practice bird ID with eBird's curated photos and sounds</h1>
+      <p class="lede">Each question uses the photos and recordings featured on eBird species pages. Keep an eBird tab signed in so the quiz can read those pages.</p>
+
+      <div class="card perm" id="permCard" hidden>
+        <h2>First, allow access to eBird</h2>
+        <p>The quiz needs permission to read eBird pages and load photos and sounds from the Macaulay Library.</p>
+        <button id="permBtn" class="btn primary">Allow access</button>
+      </div>
+
+      <div class="card">
+        <h2>1 · Species to study</h2>
+        <div class="seg" role="tablist">
+          <button class="seg-btn active" data-source="region">eBird region</button>
+          <button class="seg-btn" data-source="place">Place or coordinates</button>
+          <button class="seg-btn" data-source="list">My own list</button>
+        </div>
+
+        <div id="srcRegion" class="src">
+          <label class="field">
+            <span>eBird region code</span>
+            <div class="row">
+              <input id="regionInput" placeholder="e.g. CR, CR-SJ, US-NY, US-NY-061" autocomplete="off" spellcheck="false">
+              <button id="loadRegionBtn" class="btn">Load species</button>
+            </div>
+            <small>Country (<code>CR</code>), state/province (<code>CR-P</code>), county (<code>US-NY-061</code>) or hotspot (<code>L1468729</code>), as in eBird's URLs.</small>
+          </label>
+        </div>
+
+        <div id="srcPlace" class="src" hidden>
+          <div id="keyEdit" class="field">
+            <span>Your eBird API key</span>
+            <div class="row">
+              <input id="apiKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key here">
+              <button id="saveKeyBtn" class="btn">Save key</button>
+            </div>
+            <small>Free: sign in to eBird and get one at <a href="https://ebird.org/api/keygen" target="_blank" rel="noopener">ebird.org/api/keygen</a>. It is stored only in this browser and sent only to eBird.</small>
+          </div>
+          <div id="keySaved" class="muted" hidden>✓ eBird API key saved. <button class="link" id="changeKeyBtn">Change</button></div>
+
+          <label class="field">
+            <span>Place name or coordinates</span>
+            <div class="row">
+              <input id="placeInput" placeholder="e.g. Monteverde, Costa Rica · or 10.30, -84.81" autocomplete="off">
+              <button id="placeSearchBtn" class="btn">Search</button>
+              <button id="myLocBtn" class="btn">📍 My location</button>
+            </div>
+          </label>
+          <div id="placeResults" class="place-results"></div>
+
+          <div id="placeChosen" hidden>
+            <div class="chosen">📍 <span id="placeLabel"></span></div>
+            <div class="grid">
+              <label class="field"><span>Species</span>
+                <select id="placeKindSel">
+                  <option value="recent">Reported nearby in the last 30 days</option>
+                  <option value="hotspot">All-time list of one nearby hotspot</option>
+                </select>
+              </label>
+              <label class="field"><span>Within</span>
+                <select id="radiusSel"><option value="2">2 km</option><option value="5">5 km</option><option value="10">10 km</option><option value="25">25 km</option><option value="50">50 km</option></select>
+              </label>
+              <label class="field" id="hotspotField" hidden><span>Hotspot</span>
+                <select id="hotspotSel"></select>
+              </label>
+            </div>
+            <button id="loadPlaceBtn" class="btn">Load species</button>
+          </div>
+        </div>
+
+        <div id="srcList" class="src" hidden>
+          <label class="field">
+            <span>Species: one per line or comma-separated</span>
+            <textarea id="listInput" rows="5" placeholder="rehbar1&#10;https://ebird.org/species/clcrob&#10;Clay-colored Thrush&#10;Turdus grayi"></textarea>
+            <small>eBird species codes, eBird species-page links, or exact English or scientific names.</small>
+          </label>
+          <button id="loadListBtn" class="btn">Load list</button>
+        </div>
+
+        <div id="poolStatus" class="status" aria-live="polite"></div>
+
+        <div id="familyBox" hidden>
+          <div class="family-head">
+            <strong>Families and species</strong>
+            <input id="familySearch" placeholder="Find a family or species…" autocomplete="off">
+            <button class="link" id="famAll">All</button>
+            <button class="link" id="famNone">None</button>
+          </div>
+          <small class="muted">Tick a family to include all its species, or open it (▸) to choose single species. All / None apply to what the search shows.</small>
+          <div id="familyList" class="family-list"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>2 · Quiz options</h2>
+        <div class="grid">
+          <label class="field"><span>Quiz type</span>
+            <select id="modeSel">
+              <option value="photo">📷 Photos</option>
+              <option value="audio">🔊 Sounds</option>
+              <option value="mixed">Both</option>
+            </select>
+          </label>
+          <label class="field" id="soundTypeField"><span>Sounds</span>
+            <select id="soundTypeSel">
+              <option value="all">Songs, calls and other sounds</option>
+              <option value="song">Songs only</option>
+              <option value="call">Calls only</option>
+            </select>
+          </label>
+          <label class="field"><span>Answer choices</span>
+            <select id="nOptSel"><option>3</option><option selected>4</option><option>5</option><option>6</option></select>
+          </label>
+          <label class="field"><span>Wrong answers come from</span>
+            <select id="distSel">
+              <option value="family">The same family, when possible (harder)</option>
+              <option value="random">Anywhere in the list</option>
+            </select>
+          </label>
+          <label class="field"><span>Questions</span>
+            <select id="lenSel"><option>10</option><option selected>20</option><option>50</option><option value="0">Endless</option></select>
+          </label>
+          <label class="field"><span>Names in</span>
+            <select id="localeSel">
+              <option value="en">English</option>
+              <option value="es_CR">Español (Costa Rica)</option>
+              <option value="es">Español</option>
+              <option value="es_MX">Español (México)</option>
+              <option value="pt_BR">Português (Brasil)</option>
+              <option value="fr">Français</option>
+              <option value="de">Deutsch</option>
+            </select>
+          </label>
+          <label class="check"><input type="checkbox" id="sciChk" checked> Show scientific names</label>
+        </div>
+      </div>
+
+      <div class="start-row">
+        <button id="startBtn" class="btn primary big" disabled>Start quiz</button>
+        <span id="startHint" class="muted">Load some species first.</span>
+      </div>
+    </section>
+
+    <!-- ================= QUIZ ================= -->
+    <section id="quiz" class="screen" hidden>
+      <div class="qcard">
+        <div class="prompt" id="prompt"></div>
+        <div class="media" id="media"></div>
+        <div class="credit" id="credit"></div>
+      </div>
+      <div class="options" id="options"></div>
+      <div class="reveal" id="reveal" hidden></div>
+      <div class="next-row">
+        <span class="muted keys">Keys: <kbd>1</kbd>–<kbd>6</kbd> answer · <kbd>Enter</kbd> next · <kbd>Space</kbd> play/pause · <kbd>R</kbd> replay sound</span>
+        <button id="nextBtn" class="btn primary" hidden>Next ›</button>
+      </div>
+      <div id="loading" class="loading" hidden><div class="spinner"></div><span id="loadingMsg">Loading…</span></div>
+    </section>
+
+    <!-- ================= RESULTS ================= -->
+    <section id="results" class="screen" hidden>
+      <div class="card center">
+        <div class="bigscore" id="bigScore"></div>
+        <p id="resultMsg" class="lede"></p>
+        <div class="row center">
+          <button id="againBtn" class="btn primary">New quiz, same settings</button>
+          <button id="missedBtn" class="btn">Practice the ones I missed</button>
+          <button id="setupBtn" class="btn">Change settings</button>
+        </div>
+      </div>
+      <div id="missedWrap" class="card" hidden>
+        <h2>Review</h2>
+        <div id="missedList" class="missed-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    Photos and recordings: contributors to the <a href="https://www.macaulaylibrary.org/" target="_blank" rel="noopener">Macaulay Library</a> at the Cornell Lab of Ornithology, via <a href="https://ebird.org" target="_blank" rel="noopener">eBird</a>. Each item is credited to its author.
+  </footer>
+
+  <script type="module" src="quiz.js"></script>
+</body>
+</html>

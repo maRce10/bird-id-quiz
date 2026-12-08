@@ -1,7 +1,7 @@
 import {
   ebirdHtml, parseSpeciesPage, parseRegionList, taxonomyFor, fullTaxonomy,
   hotspotsNear, recentSpeciesNear, geocode, parseCoords, birdListPath, parseListCodes,
-  photoUrl, audioUrl, spectrogramUrl, speciesUrl, assetLabel, barchartPath, parseBarchart,
+  photoUrl, audioUrl, spectrogramUrl, speciesUrl, assetLabel, barchartPath, parseBarchart, cleanTitle,
 } from "./ebird.js";
 
 const $ = (s) => document.querySelector(s);
@@ -92,6 +92,9 @@ async function init() {
   initPlace();
   if (pool) showPool();
   renderLiked();
+  $$("[data-pick]").forEach((b) => b.addEventListener("click", pickOnEbird));
+  chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.pickedList?.newValue) usePickedList(); });
+  usePickedList();   // a list picked while the quiz was closed
 
   $$(".seg-btn").forEach((b) => b.addEventListener("click", () => setSource(b.dataset.source)));
   $("#loadRegionBtn").addEventListener("click", loadRegion);
@@ -203,6 +206,30 @@ async function loadRegion() {
 }
 
 /** Turn eBird taxon codes into species for the pool. Subspecies groups and forms count as their species. */
+/** Open eBird in a normal tab; the picker bar there sends a list back (picker.js, background.js). */
+async function pickOnEbird() {
+  if (!(await ensureAccess())) return;
+  await store.set("pickMode", { at: Date.now() });
+  status("Choose a list in the eBird tab, then tap “Use this list in Bird ID Quiz” at the top of the page.");
+  chrome.tabs.create({ url: "https://ebird.org/mychecklists", active: true });
+}
+
+/** Load a list sent from an eBird page. */
+async function usePickedList() {
+  const list = await store.get("pickedList", null);
+  if (!list) return;
+  await store.set("pickedList", null);
+  readSettings();
+  try {
+    status(`Found ${list.codes.length} taxa on eBird. Getting names…`);
+    pool = { label: cleanTitle(list.title) || "eBird list", locale: settings.locale,
+      species: await speciesFromCodes(list.codes), freqRegions: list.place ? [list.place] : [] };
+    settings.excludedSpecies = [];
+    await savePool();
+    showPool();
+  } catch (e) { console.error(e); status(e.message || String(e), "err"); }
+}
+
 async function speciesFromCodes(codes) {
   const taxa = await taxonomyFor(codes, settings.locale);
   const species = new Map(taxa.filter((t) => t.category === "species").map((t) => [t.speciesCode, t]));

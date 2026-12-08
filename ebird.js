@@ -20,6 +20,7 @@ async function ownTab() {
   }
   const t = await chrome.tabs.create({ url: EBIRD + "/home", active: false });
   ownTabId = t.id;
+  chrome.storage.local.set({ helperTabId: t.id });   // the list picker stays out of this tab
   await waitForTabReady(t.id);
   return t.id;
 }
@@ -166,6 +167,15 @@ export function parseSpeciesPage(html, code) {
 }
 
 /** Parse a region bird list page into species codes. */
+/** A readable name from an eBird page title.
+ *  "eBird Checklist - 7 Dec 2026 - Curi-Cancha - 22 species" -> "Curi-Cancha, 7 Dec 2026". */
+export function cleanTitle(t) {
+  let title = (t || "").replace(/\s*-\s*eBird( Hotspot)?\s*$/, "").replace(/^Bird List\s*-\s*/, "");
+  const cl = title.match(/^eBird Checklist\s*-\s*(.+?)\s*-\s*(.+?)(?:\s*-\s*\d+ species)?$/);
+  if (cl) title = `${cl[2]}, ${cl[1]}`;
+  return title.replace(/\s*[|·-]\s*eBird\s*$/i, "").trim();
+}
+
 export function parseRegionList(html) {
   const doc = new DOMParser().parseFromString(html, "text/html");
   let links = [...doc.querySelectorAll(".Obs-species a[href*='/species/'], a.Species[href*='/species/']")];
@@ -175,10 +185,8 @@ export function parseRegionList(html) {
     const m = (a.getAttribute("href") || "").match(/\/species\/([a-z0-9]+)/i);
     if (m) codes.add(m[1]);
   }
-  let title = (doc.title || "").replace(/\s*-\s*eBird( Hotspot)?\s*$/, "").replace(/^Bird List\s*-\s*/, "");
-  // "eBird Checklist - 7 Dec 2026 - Curi-Cancha - 22 species" -> "Curi-Cancha, 7 Dec 2026"
-  const cl = title.match(/^eBird Checklist\s*-\s*(.+?)\s*-\s*(.+?)(?:\s*-\s*\d+ species)?$/);
-  if (cl) title = `${cl[2]}, ${cl[1]}`;
+  const title = cleanTitle(doc.title);
+  const cl = /^eBird Checklist/.test(doc.title || "");
   // A checklist's place, for how common its species are there: its hotspot, else its most specific region.
   let place = "";
   if (cl) {

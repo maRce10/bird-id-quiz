@@ -45,6 +45,7 @@
               <input id="regionInput" placeholder="e.g. CR-SJ, L1468729, S415794936 or a checklist link" autocomplete="off" spellcheck="false">
               <button id="loadRegionBtn" class="btn">Load species</button>
             </div>
+            <button type="button" class="btn pick-btn" data-pick>📋 Pick a list on eBird (your checklists, life list…) ↗</button>
             <small>Country (<code>CR</code>), state/province (<code>CR-P</code>), county (<code>US-NY-061</code>), hotspot (<code>L1468729</code>) or checklist (<code>S415794936</code>, or paste its link), as in eBird's URLs. Separate several with commas to combine them, e.g. all the checklists of a trip.</small>
           </label>
         </div>
@@ -97,6 +98,7 @@
             <small>eBird species codes, eBird species-page links, or exact English or scientific names.</small>
           </label>
           <button id="loadListBtn" class="btn">Load list</button>
+          <button type="button" class="btn pick-btn" data-pick>📋 Or pick a list on eBird ↗</button>
         </div>
 
         <div id="poolStatus" class="status" aria-live="polite"></div>

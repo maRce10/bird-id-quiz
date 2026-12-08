@@ -23,6 +23,17 @@
       "background.js"
     ]
   },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://ebird.org/*"
+      ],
+      "js": [
+        "picker.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
   "action": {
     "default_title": "Open Bird ID Quiz",
     "default_icon": {

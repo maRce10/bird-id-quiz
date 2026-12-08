@@ -75,6 +75,8 @@ Firefox Nightly can install unsigned extensions:
      eBird API key from [ebird.org/api/keygen](https://ebird.org/api/keygen), pasted once into the quiz.
      The key is stored only in your browser and sent only to eBird.
    - **My own list:** eBird species codes, species-page links, or exact English or scientific names.
+   - **Pick a list on eBird:** opens your eBird checklists in a normal tab. Open any checklist, your life list, or a
+     hotspot or region bird list, and tap **Use this list in Bird ID Quiz** in the bar at the top of the page.
 3. Optionally narrow the list by family or species, choose the quiz type and language, and start.
 
 Keys: `1`–`6` answer · `Enter` next · `Space` play/pause · `R` replay the sound · `←` `→` other photos.
@@ -91,7 +93,8 @@ In *Listen and learn*: `Space` pause · `Enter` tell me now · `←` `→` previ
 
 ## Files
 - `manifest.json`: extension manifest (Manifest V3; works in Chrome and Firefox)
-- `background.js`: opens the quiz when you click the icon
+- `background.js`: opens the quiz when you click the icon, and receives lists picked on eBird
+- `picker.js`: the "Use this list" bar on eBird pages, shown only while you're picking a list
 - `ebird.js`: reads eBird pages and the eBird API, and parses the embedded `photoAssetsJson` / `audioAssetsJson`
 - `quiz.html`, `quiz.css`, `quiz.js`: the quiz
 - `build.sh`: builds the installable `.zip` and `.xpi` into `dist/` (needs Node.js)

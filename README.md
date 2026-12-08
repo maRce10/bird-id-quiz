@@ -4,7 +4,7 @@ A free browser extension for practicing bird identification by sight and sound. 
 curated photos and recordings shown on each [eBird](https://ebird.org) species page (from the
 [Macaulay Library](https://www.macaulaylibrary.org/) at the Cornell Lab of Ornithology).
 
-- **Photo, sound, or mixed quizzes** with 3–6 answer choices; wrong answers can come from the same family.
+- **Photo, sound, or mixed quizzes** with 3–6 answer choices; wrong answers can come from the same genus or family.
 - **Males, females, or both** in photos, and **songs, calls, or both** in recordings, labelled the way eBird
   labels them ("Female", "Dawn song", "Flight calls" …). Recordings come with a scrollable spectrogram.
 - **Choose what to study:** an eBird region, hotspot or checklist (or several), a place name or coordinates (birds reported nearby,

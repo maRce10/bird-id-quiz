@@ -524,10 +524,13 @@ function weightedPick(list, kind) {
 function pickDistractors(target, n) {
   const others = session.distractorPool.filter((s) => s.code !== target.code);
   if (settings.distractors === "random") return shuffle(others).slice(0, n);
-  const fam = shuffle(others.filter((s) => s.family === target.family));
+  // closest relatives first: same genus (if chosen), then family, then order, then anything
+  const genus = (s) => (s.sciName || "").split(" ")[0];
+  const gen = settings.distractors === "genus" ? shuffle(others.filter((s) => genus(s) && genus(s) === genus(target))) : [];
+  const fam = shuffle(others.filter((s) => s.family === target.family && !gen.includes(s)));
   const ord = shuffle(others.filter((s) => s.family !== target.family && s.order && s.order === target.order));
   const rest = shuffle(others.filter((s) => s.family !== target.family && s.order !== target.order));
-  return [...fam, ...ord, ...rest].slice(0, n);
+  return [...gen, ...fam, ...ord, ...rest].slice(0, n);
 }
 
 async function makeQuestion() {

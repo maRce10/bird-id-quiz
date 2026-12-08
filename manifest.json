@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Bird ID Quiz",
   "short_name": "Bird ID Quiz",
-  "version": "0.7.1",
+  "version": "0.3.0",
   "description": "Practice identifying birds by sight and sound using the curated photos and recordings on eBird species pages.",
   "permissions": [
     "storage",

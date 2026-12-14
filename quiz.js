@@ -21,7 +21,7 @@ const MEDIA_VERSION = 2;   // bump when the cached media format changes
 // ---------- state ----------
 const settings = {
   source: "region", region: "", listText: "",
-  mode: "photo", soundType: "all", photoSex: "all", photoCount: "one", clipSec: 20, listenMax: 0, listenOrder: "common", rarity: "all", wildOnly: true, recsPerSpecies: 2, sayWhen: "after", saySci: false, nOptions: 4, distractors: "family", length: 20,
+  mode: "photo", soundType: "all", photoSex: "all", photoCount: "one", clipSec: 20, listenMax: 0, listenOrder: "common", rarity: "all", wildOnly: true, recsPerSpecies: 2, sayWhen: "after", answerBy: "choose", saySci: false, nOptions: 4, distractors: "family", length: 20,
   locale: "en", showSci: true, excludedSpecies: [], excludedFamilies: [],
   place: null, placeKind: "recent", radius: 10, hotspot: "",
 };
@@ -34,6 +34,7 @@ let stats = {};               // code -> {photo:[seen,right], audio:[seen,right]
 
 let session = null;
 let liked = [];               // saved recordings: [{asset, sp, at}], newest first
+let curScreen = "setup", likedFrom = "setup";   // the Liked screen goes back to where it was opened from
 
 // ---------- site access (Firefox asks the user to grant it) ----------
 const ORIGINS = chrome.runtime.getManifest().host_permissions;
@@ -84,6 +85,7 @@ async function init() {
   $("#saySciChk").checked = !!settings.saySci;
   syncSoundField();
   $("#nOptSel").value = String(settings.nOptions);
+  $("#answerSel").value = settings.answerBy || "choose";
   $("#distSel").value = settings.distractors;
   $("#lenSel").value = String(settings.length);
   $("#localeSel").value = settings.locale;
@@ -122,6 +124,8 @@ async function init() {
   });
   $("#likedListenBtn").addEventListener("click", () => startListening(true));
   $("#likedQuizBtn").addEventListener("click", () => startLikedQuiz());
+  $("#likedNavBtn").addEventListener("click", () => { likedFrom = curScreen; show("liked"); });
+  $("#likedBackBtn").addEventListener("click", () => show(likedFrom || "setup"));
   $("#lHeartBtn").addEventListener("click", () => { if (listen.cur) toggleLike(listen.cur.rec, listen.cur.sp); });
   $("#lName").addEventListener("click", (e) => { if (e.target.closest("#lTellBtn")) tellNow(); });
   document.addEventListener("click", (e) => {   // every other heart button
@@ -132,7 +136,7 @@ async function init() {
     if (d) toggleLike(d.asset, d.sp);
   });
   $("#setupBtn").addEventListener("click", () => show("setup"));
-  for (const id of ["#modeSel", "#soundTypeSel", "#photoSexSel", "#photoCountSel", "#clipSel", "#listenOrderSel", "#listenMaxSel", "#recsSel", "#saySel", "#saySciChk", "#nOptSel", "#distSel", "#lenSel", "#localeSel", "#sciChk"]) {
+  for (const id of ["#modeSel", "#soundTypeSel", "#photoSexSel", "#photoCountSel", "#clipSel", "#listenOrderSel", "#listenMaxSel", "#recsSel", "#saySel", "#saySciChk", "#answerSel", "#nOptSel", "#distSel", "#lenSel", "#localeSel", "#sciChk"]) {
     $(id).addEventListener("change", readSettings);
   }
   document.addEventListener("keydown", onKey);
@@ -144,6 +148,7 @@ function setSource(src) {
   $("#srcRegion").hidden = src !== "region";
   $("#srcList").hidden = src !== "list";
   $("#srcPlace").hidden = src !== "place";
+  $("#srcEbird").hidden = src !== "ebird";
 }
 
 function readSettings() {
@@ -159,6 +164,7 @@ function readSettings() {
   settings.saySci = $("#saySciChk").checked;
   syncSoundField();
   settings.nOptions = +$("#nOptSel").value;
+  settings.answerBy = $("#answerSel").value;
   settings.distractors = $("#distSel").value;
   settings.length = +$("#lenSel").value;
   settings.locale = $("#localeSel").value;
@@ -215,7 +221,7 @@ async function loadRegion() {
 async function pickOnEbird() {
   if (!(await ensureAccess())) return;
   await store.set("pickMode", { at: Date.now() });
-  status("Choose a list in the eBird tab, then tap “Use this list in Bird ID Quiz” at the top of the page.");
+  status("eBird is open in another tab. Waiting for you to pick a list there…");
   chrome.tabs.create({ url: "https://ebird.org/mychecklists", active: true });
 }
 
@@ -616,6 +622,7 @@ function syncSoundField() {
   $("#photoSexField").hidden = $("#photoCountField").hidden = m === "audio" || m === "listen";
   $$(".quiz-only").forEach((e) => { e.hidden = m === "listen"; });
   $$(".listen-only").forEach((e) => { e.hidden = m !== "listen"; });
+  $$(".choice-only").forEach((e) => { e.hidden = m === "listen" || $("#answerSel").value === "type"; });
   $("#startBtn").textContent = m === "listen" ? "Start listening" : "Start quiz";
 }
 
@@ -722,7 +729,9 @@ async function makeQuestion() {
 
 // ---------- quiz flow ----------
 function show(screen) {
-  for (const s of ["setup", "quiz", "results", "listen"]) $("#" + s).hidden = s !== screen;
+  for (const s of ["setup", "quiz", "results", "listen", "liked"]) $("#" + s).hidden = s !== screen;
+  curScreen = screen;
+  syncLikedNav();
   if (screen !== "listen") stopListening();
   $("#hud").hidden = screen !== "quiz";
   $("#progressWrap").hidden = screen !== "quiz";
@@ -865,6 +874,19 @@ function renderQuestion(q) {
   }
   $("#credit").textContent = credit;
   if (q.photos) setupCarousel(q.photos);
+  if (settings.answerBy === "type") {
+    $("#options").innerHTML = `
+      <form class="type-answer" autocomplete="off">
+        <input id="typeInput" placeholder="Type the species name…" spellcheck="false" autocapitalize="words" enterkeyhint="done">
+        <button class="btn primary" type="submit">Check</button>
+        <button class="btn" type="button" id="dunnoBtn">I don't know</button>
+      </form>
+      <small class="muted type-hint">Common${settings.showSci ? " or scientific" : ""} name. Capitals, accents and hyphens don't matter, and small typos are forgiven.</small>`;
+    $(".type-answer").addEventListener("submit", (e) => { e.preventDefault(); const v = $("#typeInput").value.trim(); if (v) answerTyped(v); });
+    $("#dunnoBtn").addEventListener("click", () => answer("", { typed: "" }));
+    setTimeout(() => $("#typeInput")?.focus({ preventScroll: true }), 0);
+    return;
+  }
   $("#options").innerHTML = q.options.map((s, i) => `
     <button class="opt" data-code="${esc(s.code)}">
       <span class="num">${i + 1}</span>
@@ -900,13 +922,53 @@ function setupCarousel(photos) {
   update();
 }
 
-function answer(code) {
+// ---------- typed answers ----------
+/** For comparing names: lower case, no accents, hyphens and punctuation as spaces. */
+const normName = (s) => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+  .replace(/[-‐–'’`.,()/]/g, " ").replace(/\s+/g, " ").trim();
+
+function editDistance(a, b) {
+  if (Math.abs(a.length - b.length) > 3) return 99;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+/** Names a species can be answered with: its common name (and scientific name if those are shown). */
+const answerNames = (s) => [s.comName, settings.showSci && s.sciName].filter(Boolean).map(normName);
+
+/** Check a typed name. Exact (ignoring capitals, accents, hyphens) is right; a small typo is right too,
+ *  unless the text is as close to another species in the list. */
+function answerTyped(text) {
+  const q = session.current;
+  const t = normName(text);
+  const others = (pool?.species || []).filter((s) => s.code !== q.target.code);
+  if (answerNames(q.target).includes(t)) return answer(q.target.code, { typed: text });
+  const exactOther = others.find((s) => answerNames(s).includes(t));
+  if (exactOther) return answer(exactOther.code, { typed: text });
+  const best = Math.min(...answerNames(q.target).map((n) => editDistance(t, n)));
+  const allowed = t.length < 5 ? 0 : t.length < 10 ? 1 : 2;
+  const rivalClose = best <= allowed && others.some((s) => answerNames(s).some((n) => editDistance(t, n) <= best));
+  if (best <= allowed && !rivalClose) return answer(q.target.code, { typed: text, close: true });
+  // wrong: if it's a misspelling of another species in the list, say which one
+  let meant = null, md = allowed + 1;
+  for (const s of others) for (const n of answerNames(s)) { const d = editDistance(t, n); if (d < md) { md = d; meant = s; } }
+  answer(meant ? meant.code : "", { typed: text });
+}
+
+function answer(code, typedInfo = null) {
   const q = session.current;
   if (!q || session.answered) return;
   session.answered = true;
   session.asked++;
   const ok = code === q.target.code;
-  if (ok) { session.right++; session.streak++; } else { session.streak = 0; session.missed.push({ ...q, chosen: code }); }
+  if (ok) { session.right++; session.streak++; } else { session.streak = 0; session.missed.push({ ...q, chosen: code, typed: typedInfo?.typed }); }
+  const ti = $("#typeInput");
+  if (ti) { ti.disabled = true; $$(".type-answer button").forEach((b) => (b.disabled = true)); ti.classList.add(ok ? "correct" : "wrong"); }
 
   const s = (stats[q.target.code] ||= {});
   const k = (s[q.kind] ||= [0, 0]);
@@ -919,8 +981,12 @@ function answer(code) {
     else if (b.dataset.code === code) b.classList.add("wrong");
     else b.classList.add("dim");
   });
-  const chosen = q.options.find((o) => o.code === code);
+  const chosen = q.options.find((o) => o.code === code) || (code && pool?.species.find((s) => s.code === code));
   const t = q.target;
+  const typed = typedInfo?.typed;
+  const verdict = ok ? (typedInfo?.close ? `Correct! (you wrote “${esc(typed)}”)` : "Correct!")
+    : typedInfo ? (typed ? `Not quite. You wrote “${esc(typed)}”${chosen ? `, that's ${esc(chosen.comName)}` : ""}.` : "Here's what it was:")
+    : `Not quite. That was not ${esc(chosen?.comName || "it")}.`;
   const rv = $("#reveal");
   rv.className = "reveal" + (ok ? "" : " bad");
   // A small picture of the right species: its first eBird photo (usually an adult), linked to the species page.
@@ -931,24 +997,23 @@ function answer(code) {
          <img src="${photoUrl(thumb.id, 320)}" alt="${esc(t.comName)}"></a>`
     : "";
   rv.innerHTML = `${thumbHtml}<div class="reveal-text">
-    <div class="verdict">${ok ? "Correct!" : `Not quite. That was not ${esc(chosen?.comName || "it")}.`}</div>
+    <div class="verdict">${verdict}</div>
     <div><strong>${esc(t.comName)}</strong> <i>${esc(t.sciName)}</i>${assetLabel(q.asset, settings.locale) ? ` · ${esc(assetLabel(q.asset, settings.locale))}` : ""}</div>
     <div class="muted">${esc([q.asset.credit, q.asset.where, q.asset.date].filter(Boolean).join(" · "))}</div>
     <div class="links">
       <a href="${speciesUrl(t.code)}" target="_blank" rel="noopener">eBird species page ↗</a>
       ${q.asset.mlUrl ? `<a href="${esc(q.asset.mlUrl)}" target="_blank" rel="noopener">${esc(q.asset.ml || "Macaulay Library")} ↗</a>` : ""}
     </div>
-    <details class="more-info"${settings.moreInfoOpen ? " open" : ""}>
+    <details class="more-info">
       <summary>More info</summary>
       <p class="more-body">${descHtml(mediaMem.get(t.code)?.desc)}</p>
       <small class="muted">Identification text from <a href="${speciesUrl(t.code)}" target="_blank" rel="noopener">eBird</a></small>
     </details></div>`;
+  // always starts closed; opens only when tapped
   const det = rv.querySelector(".more-info");
   det.addEventListener("toggle", () => {
-    settings.moreInfoOpen = det.open; store.set("settings", settings);   // stays open (or closed) for the next answers
     if (det.open) fillDescription(t.code, det.querySelector(".more-body"));
   });
-  if (det.open) fillDescription(t.code, det.querySelector(".more-body"));
   rv.hidden = false;
   $("#nextBtn").hidden = false;
   $("#nextBtn").textContent = session.total && session.asked >= session.total ? "See results ›" : "Next ›";
@@ -989,15 +1054,19 @@ function showSpectrogram(btn, assetId, aud) {
   const head = wrap.querySelector(".playhead");
   let userScrolledAt = 0;
 
+  // Browsers update currentTime only a few times a second; in between, move on by the clock so the
+  // line and the strip glide instead of stepping.
+  let shown = 0, lastCt = -1, lastAt = 0;
   const place = () => {
     if (!aud.duration || !isFinite(aud.duration)) return;
-    const x = (aud.currentTime / aud.duration) * inner.offsetWidth;
+    const now = performance.now(), ct = aud.currentTime;
+    if (ct !== lastCt) { lastCt = ct; lastAt = now; }
+    if (aud.paused || Math.abs(ct - shown) > 0.4) shown = ct;   // paused or jumped: show the real time
+    else shown = Math.max(shown, Math.min(aud.duration, ct + ((now - lastAt) / 1000) * aud.playbackRate));
+    const x = (shown / aud.duration) * inner.offsetWidth;
     head.style.transform = `translateX(${x}px)`;
-    // Follow the playhead, unless the user scrolled by hand in the last 2 seconds.
-    if (!aud.paused && Date.now() - userScrolledAt > 2000) {
-      const left = wrap.scrollLeft, w = wrap.clientWidth;
-      if (x < left + 0.1 * w || x > left + 0.7 * w) wrap.scrollLeft = x - 0.3 * w;
-    }
+    // Follow the playhead smoothly, keeping it a third of the way across, unless the user scrolled by hand in the last 2 seconds.
+    if (!aud.paused && Date.now() - userScrolledAt > 2000) wrap.scrollLeft = x - 0.33 * wrap.clientWidth;
   };
   const tick = () => { if (!wrap.isConnected) return; place(); requestAnimationFrame(tick); };
   requestAnimationFrame(tick);
@@ -1035,7 +1104,8 @@ async function endQuiz() {
     seen.add(m.target.code);
     const media = mediaMem.get(m.target.code);
     const thumb = m.kind === "photo" ? m.asset.id : media?.photos?.[0]?.id;
-    const chosen = m.options.find((o) => o.code === m.chosen);
+    const chosen = m.options.find((o) => o.code === m.chosen) || (m.chosen && pool?.species.find((s) => s.code === m.chosen))
+      || (m.typed !== undefined ? { comName: m.typed ? `“${m.typed}”` : "I don't know" } : null);
     // the recording that was missed (if any miss of this species was by sound), to listen to again
     const heard = session.missed.find((x) => x.target.code === m.target.code && x.kind === "audio")?.asset;
     cards.push(`
@@ -1046,9 +1116,17 @@ async function endQuiz() {
           <div class="tag">${m.kind === "audio" ? "🔊 " : "📷 "}You said: ${esc(chosen?.comName || "?")}</div></div>
         </a>
         ${heard ? `<div class="mini-aud-wrap">${heartHtml(heard, m.target)}${chipFor(heard)}<audio class="mini-aud" controls preload="none" src="${audioUrl(heard.id)}"></audio></div>` : ""}
+        <details class="more-info missed-info" data-code="${esc(m.target.code)}">
+          <summary>More info</summary>
+          <p class="more-body">${descHtml(media?.desc)}</p>
+        </details>
       </div>`);
   }
   $("#missedList").innerHTML = cards.join("");
+  // descriptions load when a card's "More info" is opened
+  $$("#missedList .missed-info").forEach((d) => d.addEventListener("toggle", () => {
+    if (d.open) fillDescription(d.dataset.code, d.querySelector(".more-body"));
+  }));
 }
 
 function onKey(e) {
@@ -1084,13 +1162,14 @@ const SPEECH_LANGS = {
   en: ["en-US", "en-GB", "en"], es_CR: ["es-CR", "es-MX", "es-US", "es-419", "es"], es: ["es-ES", "es"],
   es_MX: ["es-MX", "es-US", "es-419", "es"], pt_BR: ["pt-BR", "pt"], fr: ["fr-FR", "fr"], de: ["de-DE", "de"],
 };
-const listen = { on: false, order: [], idx: 0, token: 0, paused: false, phase: "", skipped: 0, wake: null, shownRec: null };
+const listen = { on: false, order: [], idx: 0, token: 0, clipSeq: 0, paused: false, phase: "", skipped: 0, wake: null, shownRec: null };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function startListening(fromLiked = false) {
   readSettings();
   if (fromLiked ? !liked.length : !pool) return;
-  if (!(await ensureAccess())) { show("setup"); return; }
+  silentLoop(true);   // started right on the tap, while the browser allows sound to start
+  if (!(await ensureAccess())) { silentLoop(false); show("setup"); return; }
   let order;
   if (fromLiked) {
     await ensureLikedLocale();
@@ -1135,6 +1214,7 @@ function stopListening() {
   window.speechSynthesis?.cancel();
   const a = $("#lAud"); a.pause(); a.removeAttribute("src"); a.load();
   keepAwake(false);
+  silentLoop(false);
   if (navigator.mediaSession) { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = "none"; }
 }
 
@@ -1156,6 +1236,7 @@ function toggleListenPause(force) {
 function setPauseUi() {
   const b = $("#lPauseBtn");
   b.textContent = listen.paused ? "▶" : "❚❚";
+  if (listen.on) silentLoop(!listen.paused);   // paused: let the phone show it as paused
   b.setAttribute("aria-label", listen.paused ? "Play" : "Pause");
   if (navigator.mediaSession) navigator.mediaSession.playbackState = listen.paused ? "paused" : "playing";
 }
@@ -1164,6 +1245,7 @@ async function playListenItem(i) {
   const my = ++listen.token;
   const alive = () => listen.on && my === listen.token;
   window.speechSynthesis?.cancel();
+  listen.clipSeq++; listen.endClip = null;   // the clip being skipped lets go of the player now
   $("#lAud").pause();
   if (i >= listen.order.length) {
     if (listen.limited) return finishListen();
@@ -1194,7 +1276,9 @@ async function playListenItem(i) {
   listen.skipped = 0;
   const thumb = media?.photos[0]?.id;
   if (thumb) { const im = new Image(); im.src = photoUrl(thumb, 320); }
-  const early = settings.sayWhen === "both";
+  // say the name before the recordings ("before"), after each one ("after"), or both
+  const early = settings.sayWhen === "both" || settings.sayWhen === "before";
+  const late = settings.sayWhen !== "before";
   if (early) { renderListen(sp, recs[0], true, thumb, 0, recs.length); await sayName(sp, alive); await hold(600, alive); }
   for (const [j, rec] of recs.entries()) {
     if (!alive()) return;
@@ -1204,8 +1288,8 @@ async function playListenItem(i) {
     if (!alive()) return;
     if (!listen.told) await hold(500, alive);
     renderListen(sp, rec, true, thumb, j, recs.length);
-    await sayName(sp, alive);
-    await hold(1300, alive);
+    if (late) await sayName(sp, alive);
+    await hold(late ? 1300 : 800, alive);
   }
   if (alive()) playListenItem(i + 1);
 }
@@ -1286,11 +1370,14 @@ function playClip(rec, alive) {
   const a = $("#lAud");
   const base = settings.volume ?? 1;
   const limit = +settings.clipSec || 0;
+  const mine = ++listen.clipSeq;   // a skipped clip must not touch the player once the next one has started
   return new Promise((resolve) => {
     let done = false;
     const finish = () => {
       if (done) return; done = true;
-      clearInterval(t); a.onended = a.onerror = null; a.pause(); a.volume = base; listen.endClip = null; resolve();
+      clearInterval(t);
+      if (listen.clipSeq === mine) { a.onended = a.onerror = null; a.pause(); a.volume = base; listen.endClip = null; }
+      resolve();
     };
     const t = setInterval(() => {
       if (!alive()) return finish();
@@ -1315,10 +1402,34 @@ function tellNow() {
   listen.endClip();
 }
 
-/** Wait, not counting time spent paused. */
+/** Wait, not counting time spent paused. Goes by the clock: with the screen locked, timers can fire late. */
 async function hold(ms, alive) {
   listen.phase = "wait";
-  while (ms > 0 && alive()) { await sleep(100); if (!listen.paused) ms -= 100; }
+  let last = Date.now();
+  while (ms > 0 && alive()) {
+    await sleep(100);
+    const now = Date.now();
+    if (!listen.paused) ms -= now - last;
+    last = now;
+  }
+}
+
+/** A silent sound that loops for as long as Listen and learn is on. With it, the phone treats the page as playing
+ *  music, so it keeps going with the screen locked or in another app (the gaps for names don't stop it). */
+let silentAud = null;
+function silentLoop(on) {
+  if (on && !silentAud) {
+    const n = 8000, buf = new ArrayBuffer(44 + n), v = new DataView(buf);   // 1 s of silence, 8 kHz, 8-bit mono WAV
+    const str = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+    str(0, "RIFF"); v.setUint32(4, 36 + n, true); str(8, "WAVEfmt "); v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 8000, true);
+    v.setUint16(32, 1, true); v.setUint16(34, 8, true); str(36, "data"); v.setUint32(40, n, true);
+    for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
+    silentAud = new Audio(URL.createObjectURL(new Blob([buf], { type: "audio/wav" })));
+    silentAud.loop = true;
+  }
+  if (!silentAud) return;
+  if (on) silentAud.play().catch(() => {}); else silentAud.pause();
 }
 
 async function sayName(sp, alive) {
@@ -1346,6 +1457,7 @@ function speakOnce(text) {
       if (v) { u.voice = v; u.lang = v.lang; break; }
     }
     u.rate = 0.95;
+    u.volume = 0.75;   // a quarter softer: at full volume the name can be louder than the recordings
     let done = false;
     const end = (r) => { if (!done) { done = true; clearTimeout(t); resolve(r); } };
     u.onend = () => end("done");
@@ -1413,8 +1525,17 @@ function syncHearts() {
   }
 }
 
+/** The header link to Liked recordings: only on the setup and results screens, once something is liked. */
+function syncLikedNav() {
+  const b = $("#likedNavBtn");
+  b.hidden = !liked.length || !["setup", "results"].includes(curScreen);
+  b.textContent = `♥ Liked (${liked.length})`;
+}
+
 function renderLiked() {
-  $("#likedCard").hidden = !liked.length;
+  syncLikedNav();
+  $("#likedEmpty").hidden = !!liked.length;
+  $("#likedListenBtn").disabled = $("#likedQuizBtn").disabled = !liked.length;
   const nSp = new Set(liked.map((l) => l.sp.code)).size;
   $("#likedCount").textContent = liked.length ? `${liked.length} recording${liked.length > 1 ? "s" : ""} · ${nSp} species` : "";
   $("#likedList").innerHTML = liked.map((l) => `

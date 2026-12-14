@@ -15,9 +15,10 @@
   --good-soft: #DDF3EC;
   --bad: #B8433A;             /* kept red so "wrong" reads instantly; mako has no warm colour */
   --bad-soft: #FBE7E3;
-  --media-bg: var(--mako-1);
-  --media-ink: var(--mako-9);
-  --media-muted: var(--mako-8);
+  --media-bg: #D9E8F0;        /* light blue (mako-5 tint) around photos and spectrograms */
+  --media-ink: var(--mako-2);
+  --media-muted: var(--mako-4);
+  --media-btn: rgba(43,28,53,.10);
   --playhead: var(--mako-6);
   --shadow: 0 1px 2px rgba(43,28,53,.06), 0 4px 16px rgba(43,28,53,.08);
   --radius: 14px;
@@ -27,7 +28,7 @@
     --bg: var(--mako-1); --surface: #1C1226; --ink: var(--mako-9); --muted: #A3B9C4; --line: #3A2E52;
     --accent: var(--mako-7); --accent-ink: var(--mako-1); --accent-soft: #24345A;
     --good: var(--mako-7); --good-soft: #163538; --bad: #EF7F6C; --bad-soft: #3D2024;
-    --media-bg: #070203;
+    --media-bg: #070203; --media-ink: var(--mako-9); --media-muted: var(--mako-8); --media-btn: rgba(222,245,229,.14);
     --shadow: 0 1px 2px rgba(0,0,0,.4), 0 4px 16px rgba(0,0,0,.4);
   }
 }
@@ -134,7 +135,7 @@ textarea { width: 100%; resize: vertical; }
   width: 32px; height: 32px; border-radius: 50%; border: 0; cursor: pointer; flex: 0 0 32px;
   background: var(--accent); color: var(--accent-ink); font-size: 13px; display: grid; place-items: center;
 }
-#restartBtn { background: rgba(222,245,229,.14); color: var(--media-ink); font-size: 16px; }
+#restartBtn { background: var(--media-btn); color: var(--media-ink); font-size: 16px; }
 .ctl-btn:hover { filter: brightness(1.12); }
 .aud-time { font-size: .85rem; font-variant-numeric: tabular-nums; color: var(--media-muted); }
 .vol { margin-left: auto; width: 90px; accent-color: var(--accent); }
@@ -186,7 +187,7 @@ textarea { width: 100%; resize: vertical; }
 
 /* results */
 .bigscore { font-size: 3.2rem; font-weight: 800; color: var(--accent); line-height: 1.1; margin-top: 8px; }
-.missed-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.missed-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; align-items: start; }
 .missed { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--bg); color: var(--ink); }
 .missed-link { display: block; text-decoration: none; color: inherit; }
 .mini-aud-wrap { padding: 0 10px 10px; }
@@ -263,3 +264,29 @@ textarea { width: 100%; resize: vertical; }
 .more-body { margin: 6px 0 4px; line-height: 1.5; }
 
 .wild-check { flex-basis: 100%; }
+
+.missed-info { margin: 0; padding: 4px 10px 8px; font-size: .88rem; }
+.missed-info .more-body { margin: 4px 0 0; }
+
+.liked-nav { margin-left: auto; font-weight: 600; color: #E0457B; }
+.back-link { margin: 0 0 10px; font-weight: 600; }
+
+/* where the species come from: four tiles (two per row on phones) */
+.src-q { margin: 0 0 8px; }
+.src-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 16px; }
+@media (max-width: 700px) { .src-tiles { grid-template-columns: 1fr 1fr; } }
+.src-tiles .seg-btn { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
+.src-tiles .seg-btn b { font-size: .95rem; }
+.src-tiles .seg-btn small { font-size: .78rem; color: var(--muted); line-height: 1.3; }
+.src-tiles .seg-btn.active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.src-tiles .seg-btn.active small { color: var(--accent-ink); opacity: .85; }
+
+/* typed answers */
+.type-answer { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0 4px; }
+.type-answer input { flex: 1 1 220px; padding: 12px 14px; font: inherit; font-size: 1.05rem; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+.type-answer input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.type-answer input.correct { border-color: var(--good); background: var(--good-soft); }
+.type-answer input.wrong { border-color: var(--bad); background: var(--bad-soft); }
+.type-hint { display: block; margin-bottom: 12px; }
+.options:has(.type-answer) { display: block; }

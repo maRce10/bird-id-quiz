@@ -6,12 +6,14 @@ curated photos and recordings shown on each [eBird](https://ebird.org) species p
 
 - **Photo, sound, or mixed quizzes** with 3–6 answer choices; wrong answers can come from the same genus or family.
   Photo questions can show one photo or all of the species' photos to swipe through.
+- **Harder: type the name** instead of picking it. Capitals, accents and hyphens don't matter, and a small typo
+  is forgiven unless it is closer to another species in the list.
 - **Listen and learn:** no quiz. It plays each species' recordings, then says its name out loud (in the chosen
   language) and moves on, like a playlist for the car. If you already know it, tap *Tell me now* to hear the name
   straight away. Play the species from most to least common (eBird's
   bar-chart frequency for the region, hotspot or checklist) or in random order, all of them or just the top 10–100. The screen stays on, and car or headphone buttons skip and pause.
 - **Liked recordings:** tap the ♡ on any recording to save it to your own playlist, then listen to it or take a quiz
-  on just those recordings.
+  on just those recordings. Open them from the "♥ Liked" link at the top of the page.
 - **Males, females, or both** in photos, and **songs, calls, or both** in recordings, labelled the way eBird
   labels them ("Female", "Dawn song", "Flight calls" …). Recordings come with a scrollable spectrogram.
 - **Choose what to study:** an eBird region, hotspot or checklist (or several), a place name or coordinates (birds reported nearby,
@@ -68,16 +70,16 @@ Firefox Nightly can install unsigned extensions:
 ## Use
 1. Open [ebird.org](https://ebird.org) once in the same browser, so its bot check has passed.
 2. Pick the species to study:
-   - **eBird list:** a region code (`CR`, `CR-SJ`, `US-NY-061` …), a hotspot id (`L1468729`), or a checklist id
-     (`S415794936`) or link, as in eBird's URLs. Separate several with commas to combine them, for example all the
+   - **Region or hotspot:** a region code (`CR`, `CR-SJ`, `US-NY-061` …), a hotspot id (`L1468729`), or a checklist
+     id (`S415794936`) or link, as in eBird's URLs. Separate several with commas to combine them, for example all the
      checklists from a trip.
-   - **Place or coordinates:** a place name, coordinates such as `10.30, -84.81`, or your location. Choose birds
+   - **My eBird lists:** opens eBird in a normal tab. Open any of your checklists, your life or year list, or a
+     hotspot or region bird list, and tap **Use this list in Bird ID Quiz** in the bar at the top of the page.
+   - **Near a place:** a place name, coordinates such as `10.30, -84.81`, or your location. Choose birds
      reported within 2–50 km in the last 30 days, or the all-time list of a nearby hotspot. This needs a free
      eBird API key from [ebird.org/api/keygen](https://ebird.org/api/keygen), pasted once into the quiz.
      The key is stored only in your browser and sent only to eBird.
-   - **My own list:** eBird species codes, species-page links, or exact English or scientific names.
-   - **Pick a list on eBird:** opens your eBird checklists in a normal tab. Open any checklist, your life list, or a
-     hotspot or region bird list, and tap **Use this list in Bird ID Quiz** in the bar at the top of the page.
+   - **Type the species:** eBird species codes, species-page links, or exact English or scientific names.
 3. By default, birds eBird marks as escaped from captivity (and provisional introductions) are left out; untick
    *Only wild birds* to include them. Optionally leave out rare species (using eBird's bar-chart frequency: drop rarities, keep only common species, or
    the 50–200 most common), narrow the list by family or species, choose the quiz type and language, and start.

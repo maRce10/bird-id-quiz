@@ -10,6 +10,7 @@
 <body>
   <header class="topbar">
     <div class="brand"><img src="icons/icon48.png" alt=""><span>Bird ID Quiz</span></div>
+    <button class="link liked-nav" id="likedNavBtn" hidden>♥ Liked</button>
     <div class="hud" id="hud" hidden>
       <span id="hudScore">0 / 0</span>
       <span id="hudStreak" title="Streak">🔥 0</span>
@@ -32,20 +33,26 @@
 
       <div class="card">
         <h2>1 · Species to study</h2>
-        <div class="seg" role="tablist">
-          <button class="seg-btn active" data-source="region">eBird list</button>
-          <button class="seg-btn" data-source="place">Place or coordinates</button>
-          <button class="seg-btn" data-source="list">My own list</button>
+        <p class="muted src-q">Where should the species come from?</p>
+        <div class="src-tiles" role="tablist">
+          <button class="seg-btn active" data-source="region"><b>🗺️ Region or hotspot</b><small>A country, province or hotspot</small></button>
+          <button class="seg-btn" data-source="ebird"><b>📋 My eBird lists</b><small>A checklist, your life or year list</small></button>
+          <button class="seg-btn" data-source="place"><b>📍 Near a place</b><small>Recent sightings around a spot</small></button>
+          <button class="seg-btn" data-source="list"><b>✍️ Type the species</b><small>Your own list of names</small></button>
+        </div>
+
+        <div id="srcEbird" class="src" hidden>
+          <p>Opens eBird in a new tab. Go to any of your checklists, your life or year list, or any hotspot or region bird list, then tap <b>“Use this list in Bird ID Quiz”</b> at the top of the page.</p>
+          <button type="button" class="btn primary pick-btn" data-pick>Open eBird and pick a list ↗</button>
         </div>
 
         <div id="srcRegion" class="src">
           <label class="field">
-            <span>eBird region, hotspot or checklist</span>
+            <span>Region, hotspot or checklist code</span>
             <div class="row">
               <input id="regionInput" placeholder="e.g. CR-SJ, L1468729, S415794936 or a checklist link" autocomplete="off" spellcheck="false">
               <button id="loadRegionBtn" class="btn">Load species</button>
             </div>
-            <button type="button" class="btn pick-btn" data-pick>📋 Pick a list on eBird (your checklists, life list…) ↗</button>
             <small>Country (<code>CR</code>), state/province (<code>CR-P</code>), county (<code>US-NY-061</code>), hotspot (<code>L1468729</code>) or checklist (<code>S415794936</code>, or paste its link), as in eBird's URLs. Separate several with commas to combine them, e.g. all the checklists of a trip.</small>
           </label>
         </div>
@@ -98,7 +105,6 @@
             <small>eBird species codes, eBird species-page links, or exact English or scientific names.</small>
           </label>
           <button id="loadListBtn" class="btn">Load list</button>
-          <button type="button" class="btn pick-btn" data-pick>📋 Or pick a list on eBird ↗</button>
         </div>
 
         <div id="poolStatus" class="status" aria-live="polite"></div>
@@ -160,10 +166,16 @@
               <option value="all">All the species' photos (swipe)</option>
             </select>
           </label>
-          <label class="field quiz-only"><span>Answer choices</span>
+          <label class="field quiz-only"><span>Answer by</span>
+            <select id="answerSel">
+              <option value="choose">Picking from choices</option>
+              <option value="type">Typing the name (harder)</option>
+            </select>
+          </label>
+          <label class="field quiz-only choice-only"><span>Answer choices</span>
             <select id="nOptSel"><option>3</option><option selected>4</option><option>5</option><option>6</option></select>
           </label>
-          <label class="field quiz-only"><span>Wrong answers come from</span>
+          <label class="field quiz-only choice-only"><span>Wrong answers come from</span>
             <select id="distSel">
               <option value="genus">The same genus, when possible (hardest)</option>
               <option value="family">The same family, when possible (harder)</option>
@@ -196,6 +208,7 @@
           </label>
           <label class="field listen-only"><span>Say the name</span>
             <select id="saySel">
+              <option value="before">Before the recordings</option>
               <option value="after">After each recording</option>
               <option value="both">Before and after</option>
             </select>
@@ -214,16 +227,6 @@
           <label class="check"><input type="checkbox" id="sciChk" checked> Show scientific names</label>
           <label class="check listen-only"><input type="checkbox" id="saySciChk"> Also say the scientific name</label>
         </div>
-      </div>
-
-      <div class="card" id="likedCard" hidden>
-        <h2>❤️ Liked recordings <span class="muted" id="likedCount"></span></h2>
-        <p class="muted">Tap the heart on any recording (in the quiz, while listening, or in the review) to save it here.</p>
-        <div class="row">
-          <button id="likedListenBtn" class="btn">🎧 Listen to them</button>
-          <button id="likedQuizBtn" class="btn">🔊 Quiz me on them</button>
-        </div>
-        <div id="likedList" class="liked-list"></div>
       </div>
 
       <div class="start-row">
@@ -273,6 +276,21 @@
     </section>
 
     <!-- ================= RESULTS ================= -->
+    <!-- ================= LIKED RECORDINGS ================= -->
+    <section id="liked" class="screen" hidden>
+      <button class="link back-link" id="likedBackBtn">‹ Back</button>
+      <div class="card" id="likedCard">
+        <h2>❤️ Liked recordings <span class="muted" id="likedCount"></span></h2>
+        <p class="muted">Tap the heart on any recording (in the quiz, while listening, or in the review) to save it here.</p>
+        <div class="row">
+          <button id="likedListenBtn" class="btn">🎧 Listen to them</button>
+          <button id="likedQuizBtn" class="btn">🔊 Quiz me on them</button>
+        </div>
+        <p class="muted" id="likedEmpty" hidden>No liked recordings yet.</p>
+        <div id="likedList" class="liked-list"></div>
+      </div>
+    </section>
+
     <section id="results" class="screen" hidden>
       <div class="card center">
         <div class="bigscore" id="bigScore"></div>

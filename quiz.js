@@ -1,7 +1,7 @@
 import {
-  ebirdHtml, parseSpeciesPage, speciesDescription, parseRegionList, taxonomyFor, fullTaxonomy,
+  ebirdHtml, parseSpeciesPage, regionRecordings, regionLadder, ebirdApi, distanceKm, speciesDescription, parseRegionList, taxonomyFor, fullTaxonomy,
   hotspotsNear, recentSpeciesNear, geocode, parseCoords, birdListPath, parseListCodes, isCaptiveOrigin,
-  photoUrl, audioUrl, spectrogramUrl, speciesUrl, assetLabel, barchartPath, parseBarchart, cleanTitle,
+  photoUrl, audioUrl, spectrogramUrl, speciesUrl, assetLabel, barchartPath, parseBarchart, parseBarchartWeeks, seasonality, cleanTitle,
 } from "./ebird.js";
 
 const $ = (s) => document.querySelector(s);
@@ -21,7 +21,7 @@ const MEDIA_VERSION = 2;   // bump when the cached media format changes
 // ---------- state ----------
 const settings = {
   source: "region", region: "", listText: "",
-  mode: "photo", soundType: "all", photoSex: "all", photoCount: "one", clipSec: 20, listenMax: 0, listenOrder: "common", rarity: "all", wildOnly: true, recsPerSpecies: 2, sayWhen: "after", answerBy: "choose", saySci: false, nOptions: 4, distractors: "family", length: 20,
+  mode: "photo", soundType: "all", photoSex: "all", photoCount: "one", clipSec: 20, listenMax: 0, listenOrder: "common", rarity: "all", migrants: "all", wildOnly: true, localRecs: "anywhere", sayWhen: "after", voice: "auto", answerBy: "choose", saySci: false, nOptions: 4, distractors: "family", length: 20,
   locale: "en", showSci: true, excludedSpecies: [], excludedFamilies: [],
   place: null, placeKind: "recent", radius: 10, hotspot: "",
 };
@@ -80,9 +80,10 @@ async function init() {
   $("#clipSel").value = String(settings.clipSec ?? 20);
   $("#listenMaxSel").value = String(settings.listenMax || 0);
   $("#listenOrderSel").value = settings.listenOrder || "common";
-  $("#recsSel").value = String(settings.recsPerSpecies || 2);
+  $("#localRecsSel").value = settings.localRecs || "anywhere";
   $("#saySel").value = settings.sayWhen || "after";
   $("#saySciChk").checked = !!settings.saySci;
+  $("#voiceSel").value = settings.voice === "spain" || (settings.voice !== "latam" && settings.locale === "es") ? "spain" : "latam";
   syncSoundField();
   $("#nOptSel").value = String(settings.nOptions);
   $("#answerSel").value = settings.answerBy || "choose";
@@ -90,12 +91,18 @@ async function init() {
   $("#lenSel").value = String(settings.length);
   $("#localeSel").value = settings.locale;
   $("#sciChk").checked = settings.showSci;
+  syncSoundField();   // again, now that the language is set (the Spanish voice choice depends on it)
   setSource(settings.source);
   initPlace();
   if (pool) showPool();
   renderLiked();
   $$("[data-pick]").forEach((b) => b.addEventListener("click", pickOnEbird));
   $("#raritySel").value = settings.rarity || "all";
+  $("#migrantSel").value = settings.migrants || "all";
+  $("#migrantSel").addEventListener("change", () => {
+    settings.migrants = $("#migrantSel").value; store.set("settings", settings);
+    rarity.keep = rarityKeep(settings.rarity || "all", rarity.freq); rarityLabels(); showPool();
+  });
   $("#wildChk").checked = settings.wildOnly !== false;
   $("#wildChk").addEventListener("change", () => { settings.wildOnly = $("#wildChk").checked; store.set("settings", settings); rarityLabels(); rarity.keep = rarityKeep(settings.rarity || "all", rarity.freq); showPool(); });
   $("#raritySel").addEventListener("change", () => { settings.rarity = $("#raritySel").value; store.set("settings", settings); refreshRarity(); });
@@ -136,7 +143,7 @@ async function init() {
     if (d) toggleLike(d.asset, d.sp);
   });
   $("#setupBtn").addEventListener("click", () => show("setup"));
-  for (const id of ["#modeSel", "#soundTypeSel", "#photoSexSel", "#photoCountSel", "#clipSel", "#listenOrderSel", "#listenMaxSel", "#recsSel", "#saySel", "#saySciChk", "#answerSel", "#nOptSel", "#distSel", "#lenSel", "#localeSel", "#sciChk"]) {
+  for (const id of ["#modeSel", "#soundTypeSel", "#photoSexSel", "#photoCountSel", "#clipSel", "#listenOrderSel", "#listenMaxSel", "#localRecsSel", "#saySel", "#voiceSel", "#saySciChk", "#answerSel", "#nOptSel", "#distSel", "#lenSel", "#localeSel", "#sciChk"]) {
     $(id).addEventListener("change", readSettings);
   }
   document.addEventListener("keydown", onKey);
@@ -159,9 +166,10 @@ function readSettings() {
   settings.clipSec = +$("#clipSel").value;
   settings.listenMax = +$("#listenMaxSel").value;
   settings.listenOrder = $("#listenOrderSel").value;
-  settings.recsPerSpecies = +$("#recsSel").value;
+  settings.localRecs = $("#localRecsSel").value;
   settings.sayWhen = $("#saySel").value;
   settings.saySci = $("#saySciChk").checked;
+  settings.voice = $("#voiceSel").value;
   syncSoundField();
   settings.nOptions = +$("#nOptSel").value;
   settings.answerBy = $("#answerSel").value;
@@ -207,7 +215,7 @@ async function loadRegion() {
     }
     status(`Found ${all.size} taxa. Getting names…`);
     const label = lists.length === 1 ? titles[0] : `${lists.length} eBird lists: ${[...new Set(titles)].join(" · ")}`;
-    pool = { label, locale: settings.locale, species: await speciesFromCodes([...all]), freqRegions: places, exotic };
+    pool = { label, locale: settings.locale, species: await speciesFromCodes([...all]), freqRegions: places, exotic, area: await areaOf(places) };
     settings.excludedSpecies = [];
     await savePool();
     showPool();
@@ -234,7 +242,8 @@ async function usePickedList() {
   try {
     status(`Found ${list.codes.length} taxa on eBird. Getting names…`);
     pool = { label: cleanTitle(list.title) || "eBird list", locale: settings.locale,
-      species: await speciesFromCodes(list.codes), freqRegions: list.place ? [list.place] : [], exotic: list.exotic || {} };
+      species: await speciesFromCodes(list.codes), freqRegions: list.place ? [list.place] : [], exotic: list.exotic || {},
+      area: await areaOf(list.place ? [list.place] : []) };
     settings.excludedSpecies = [];
     await savePool();
     showPool();
@@ -359,7 +368,7 @@ async function loadPlace() {
   if (!(await ensureAccess())) return;
   const btn = $("#loadPlaceBtn"); btn.disabled = true;
   try {
-    let codes, label, freqRegions = [], exotic = {};
+    let codes, label, freqRegions = [], exotic = {}, area = null;
     if (settings.placeKind === "hotspot") {
       const locId = $("#hotspotSel").value;
       if (!locId) throw new Error(apiKey ? "Pick a hotspot first." : "Add your eBird API key first.");
@@ -368,6 +377,8 @@ async function loadPlace() {
       codes = parsed.codes; exotic = parsed.exotic;
       label = parsed.title || nearbyHotspots.find((h) => h.locId === locId)?.locName || locId;
       freqRegions = [locId];
+      const h = nearbyHotspots.find((x) => x.locId === locId);
+      area = h ? { regions: [h.subnational2Code || h.subnational1Code || h.countryCode].filter(Boolean), lat: h.lat, lng: h.lng, name: label } : await areaOf([locId]);
     } else {
       status(`Getting birds reported within ${settings.radius} km in the last 30 days…`);
       ({ codes, exotic } = await recentSpeciesNear(settings.place.lat, settings.place.lng, settings.radius, apiKey));
@@ -381,11 +392,12 @@ async function loadPlace() {
           .slice().sort((a, b) => (a.km ?? 1e9) - (b.km ?? 1e9));   // hotspotsNear adds the distance
         const r = hs[0] && (hs[0].subnational2Code || hs[0].subnational1Code);
         if (r) freqRegions = [r];
+        if (r) area = { regions: [r], lat, lng, name: short };
       } catch (e) { console.warn("No region for how common species are", e); }
     }
     if (!codes.length) throw new Error("eBird has no birds for this place and setting. Try a larger distance or another hotspot.");
     status(`Found ${codes.length} taxa. Getting names…`);
-    pool = { label, locale: settings.locale, species: await speciesFromCodes(codes), freqRegions, exotic };
+    pool = { label, locale: settings.locale, species: await speciesFromCodes(codes), freqRegions, exotic, area };
     settings.excludedSpecies = [];
     await savePool();
     showPool();
@@ -434,6 +446,7 @@ async function loadList() {
 async function savePool() { await store.set("pool", pool); await store.set("settings", settings); }
 
 function showPool(extra = "") {
+  syncLocalRecs();
   // Older versions stored excluded families; turn them into excluded species.
   if (settings.excludedFamilies?.length) {
     const fx = new Set(settings.excludedFamilies);
@@ -483,16 +496,23 @@ function showPool(extra = "") {
 }
 
 // ---------- how common: leave out rare species (eBird bar-chart frequency) ----------
-const rarity = { pool: null, freq: null, keep: null };   // keep: Set of codes the filter keeps (null = all)
+const rarity = { pool: null, freq: null, keep: null, season: null };   // keep: Set of codes the filter keeps (null = all); season: code -> resident | migrant
 /** Species after "Only wild birds" (escapees and provisional introductions left out). */
 const wildSpecies = () => (!pool ? [] : settings.wildOnly === false || !pool.exotic ? pool.species
   : pool.species.filter((s) => !isCaptiveOrigin(pool.exotic[s.code])));
-const shownSpecies = () => (rarity.keep ? wildSpecies().filter((s) => rarity.keep.has(s.code)) : wildSpecies());
+/** Then "Migrants": all, year-round birds only, or migrants only. */
+const seasonSpecies = () => {
+  const m = settings.migrants || "all";
+  if (m === "all" || !rarity.season) return wildSpecies();
+  // birds too rare to tell count as year-round, so "Only migrants" holds only clear seasonal patterns
+  return wildSpecies().filter((s) => (rarity.season.get(s.code) === "migrant") === (m === "migrant"));
+};
+const shownSpecies = () => (rarity.keep ? seasonSpecies().filter((s) => rarity.keep.has(s.code)) : seasonSpecies());
 
 /** Which species each "How common" choice keeps. Species the bar chart doesn't list are kept. */
 function rarityKeep(choice, freq) {
   if (!freq || choice === "all") return null;
-  const base = wildSpecies();
+  const base = seasonSpecies();
   const known = base.filter((s) => freq.has(s.code));
   const unknown = base.filter((s) => !freq.has(s.code)).map((s) => s.code);
   const score = (s) => freq.get(s.code);
@@ -511,9 +531,18 @@ function rarityLabels() {
   $("#wildNote").textContent = !pool?.exotic ? "(reload this list to use it)"
     : nCaptive ? `(leave out ${nCaptive} species eBird marks as escaped from captivity)`
     : "(eBird marks no escaped species in this list)";
+  const ms = $("#migrantSel"), mnote = $("#migrantNote");
+  for (const o of ms.options) o.textContent = o.textContent.replace(/ \(\d+ species\)$/, "");
+  ms.disabled = !rarity.season;
+  if (rarity.season) {
+    const base = wildSpecies(), nMig = base.filter((s) => rarity.season.get(s.code) === "migrant").length;
+    ms.options[1].textContent += ` (${base.length - nMig} species)`;
+    ms.options[2].textContent += ` (${nMig} species)`;
+    mnote.textContent = "From eBird's bar charts: a bird absent or scarce there for 6 weeks or more in a row counts as a migrant (seasonal visitors too). Species too rare to tell count as year-round.";
+  } else mnote.textContent = "";
   if (!rarity.freq) return;
   for (const o of sel.options) if (o.value !== "all") o.textContent += ` (${rarityKeep(o.value, rarity.freq).size} species)`;
-  sel.options[0].textContent += ` (${wildSpecies().length} species)`;
+  sel.options[0].textContent += ` (${seasonSpecies().length} species)`;
 }
 
 async function refreshRarity() {
@@ -521,10 +550,11 @@ async function refreshRarity() {
   const forPool = pool;
   if (!forPool) return;
   if (rarity.pool !== forPool) {
-    rarity.pool = forPool; rarity.freq = null; rarity.keep = null;
+    rarity.pool = forPool; rarity.freq = null; rarity.keep = null; rarity.season = null;
     rarityLabels();
     if (!forPool.freqRegions?.length) {
       sel.disabled = true; sel.value = "all";
+      $("#migrantNote").textContent = "Needs an eBird region, hotspot or checklist too.";
       note.textContent = "Needs an eBird region, hotspot or checklist (eBird's bar charts say how common each species is).";
       return showPool();
     }
@@ -533,6 +563,7 @@ async function refreshRarity() {
     const freq = await commonness().catch(() => null);
     if (pool !== forPool) return;   // another list was loaded meanwhile
     rarity.freq = freq;
+    rarity.season = freq?.season || null;
     if (!freq) { note.textContent = "eBird's bar chart for this place didn't load, so all species are kept."; sel.disabled = true; return; }
     rarityLabels();
     note.textContent = "From eBird's bar charts: how often each species is reported, through the year.";
@@ -568,8 +599,10 @@ function activeSpecies() {
 
 function updatePoolStatus(extra = "") {
   const n = activeSpecies().length;
-  const wild = wildSpecies().length, shown = shownSpecies().length;
-  const out = [pool.species.length - wild && `${pool.species.length - wild} escaped`, wild - shown && `${wild - shown} rarer`].filter(Boolean);
+  const wild = wildSpecies().length, season = seasonSpecies().length, shown = shownSpecies().length;
+  const out = [pool.species.length - wild && `${pool.species.length - wild} escaped`,
+    wild - season && `${wild - season} ${settings.migrants === "migrant" ? "year-round" : "migrant"}`,
+    season - shown && `${season - shown} rarer`].filter(Boolean);
   status(`${pool.label}: ${n} of ${shown} species selected` + (out.length ? ` (${out.join(" and ")} species left out)` : "") + "." + (extra ? " " + extra : ""), n >= 2 ? "ok" : "err");
   $("#startBtn").disabled = n < 2;
   $("#startHint").textContent = n < 2 ? "Select at least 2 species." : "";
@@ -619,9 +652,11 @@ function filterFamilies() {
 function syncSoundField() {
   const m = $("#modeSel").value;
   $("#soundTypeField").hidden = m === "photo";
+  syncLocalRecs();
   $("#photoSexField").hidden = $("#photoCountField").hidden = m === "audio" || m === "listen";
   $$(".quiz-only").forEach((e) => { e.hidden = m === "listen"; });
   $$(".listen-only").forEach((e) => { e.hidden = m !== "listen"; });
+  $("#voiceField").hidden = m !== "listen" || !/^es/.test($("#localeSel").value);   // only for names in Spanish
   $$(".choice-only").forEach((e) => { e.hidden = m === "listen" || $("#answerSel").value === "type"; });
   $("#startBtn").textContent = m === "listen" ? "Start listening" : "Start quiz";
 }
@@ -668,6 +703,130 @@ async function loadMedia(code) {
   return rec;
 }
 
+// ---------- recordings from the list's area ----------
+
+/** Where a list's birds are, for "Recordings from: this area first": eBird region codes (the most specific
+ *  known) and, for a hotspot or place, its point, so the closest recordings come first. */
+async function areaOf(places) {
+  const regions = [], pts = [];
+  for (const p of places || []) {
+    if (/^[A-Z]{2}(-[A-Z0-9]+){0,2}$/.test(p)) regions.push(p);
+    else if (/^L\d+$/.test(p) && apiKey) {
+      try {
+        const h = await ebirdApi(`/ref/hotspot/info/${p}`, apiKey);
+        const r = h.subnational2Code || h.subnational1Code || h.countryCode;
+        if (r) regions.push(r);
+        if (h.latitude != null) pts.push([h.latitude, h.longitude]);
+      } catch (e) { console.warn("No region for hotspot", p, e); }
+    }
+  }
+  if (!regions.length) return null;
+  const area = { regions: [...new Set(regions)] };
+  if (pts.length === 1) [area.lat, area.lng] = pts[0];
+  return area;
+}
+
+function syncLocalRecs() {
+  const m = $("#modeSel").value;
+  const field = $("#localRecsField"), note = $("#localRecsNote");
+  field.hidden = m === "photo";
+  const area = pool?.area;
+  settings.localRecs = $("#localRecsSel").value;
+  $("#localRecsSel").disabled = !area;
+  note.hidden = field.hidden;
+  note.textContent = !area
+    ? "Needs a list from a region, hotspot, checklist or place (with a typed list, recordings come from anywhere)."
+    : settings.localRecs === "area"
+      ? `From ${area.regions.join(", ")}${area.lat != null ? ", closest first" : ""}. Too few there: wider, up to the country, then eBird's picks.`
+      : "";
+  if (!note.textContent) note.hidden = true;
+}
+
+const LOCAL_MIN = 3, LOCAL_MAX = 12;
+const localMem = new Map();
+
+/** Up to 12 recordings of a species, nearest first: from the list's region, then the larger regions around it.
+ *  Fewer than 3 anywhere in the country → none (eBird's picks are used instead). Kept for 30 days. */
+async function localAudio(code) {
+  const area = pool?.area;
+  if (!area) return [];
+  const key = `ml_${code}_${area.regions.join("+")}_${area.lat ?? ""}`;
+  if (localMem.has(key)) return localMem.get(key);
+  const cached = await store.get(key, null);
+  if (cached && Date.now() - cached.t < MEDIA_TTL) { localMem.set(key, cached.list); return cached.list; }
+  // most specific regions first: county, then state/province, then country
+  const ladders = area.regions.map(regionLadder);
+  const depth = Math.max(...ladders.map((l) => l.length));
+  const levels = [];
+  for (let i = 0; i < depth; i++) for (const l of ladders) if (l[i] && !levels.includes(l[i])) levels.push(l[i]);
+  const out = [], seen = new Set();
+  for (const r of levels) {
+    let batch = (await regionRecordings(code, r)).filter((a) => !seen.has(a.id));
+    const good = batch.filter((a) => !a.rating || a.rating >= 3);
+    if (good.length >= LOCAL_MIN) batch = good;          // skip poorly rated ones when there are enough others
+    if (area.lat != null) {
+      for (const a of batch) if (a.lat != null) a.km = Math.round(distanceKm(area.lat, area.lng, a.lat, a.lng));
+      batch.sort((a, b) => (a.km ?? 1e9) - (b.km ?? 1e9));
+    }
+    for (const a of batch) { seen.add(a.id); out.push(a); }
+    if (out.length >= LOCAL_MIN) break;
+  }
+  const list = out.length >= LOCAL_MIN ? out.slice(0, LOCAL_MAX) : [];
+  for (const a of list) if (a.km != null) a.where += ` · ${a.km} km from ${area.name || "the place"}`;
+  localMem.set(key, list);
+  store.set(key, { t: Date.now(), list });
+  return list;
+}
+
+/** The species' photos and recordings, with the recordings from the list's area when that is chosen. */
+async function mediaFor(code) {
+  const media = await getMedia(code);
+  if (settings.localRecs !== "area" || !pool?.area) return media;
+  try {
+    const local = await localAudio(code);
+    if (local.length) return { ...media, audio: local };
+  } catch (e) { console.warn("Local recordings not available for", code, e); }
+  return media;
+}
+
+// ---------- getting the next recordings ready ----------
+// Hidden players start buffering the next recordings while the current one plays; when its turn comes, the
+// buffered player itself goes on screen. (Only what the browser buffers is downloaded, not whole long files.)
+const preloaded = new Map();   // asset id -> <audio>
+const PRELOAD_MAX = 6;
+
+function preloadAudio(id) {
+  if (!id || preloaded.has(String(id))) return;
+  const a = new Audio();
+  a.preload = "auto";
+  a.src = audioUrl(id);
+  a.load();
+  preloaded.set(String(id), a);
+  while (preloaded.size > PRELOAD_MAX) {
+    const [k, old] = preloaded.entries().next().value;
+    preloaded.delete(k); old.removeAttribute("src"); old.load();
+  }
+}
+
+/** A recording's player, its spectrogram, and the bird's photo for the answer, all loading ahead. */
+function preloadRec(id) {
+  preloadAudio(id);
+  const im = new Image(); im.src = spectrogramUrl(id);
+}
+
+/** Put the buffered player for this recording in place of the element with this id (if there is one). */
+function usePreloaded(elId, assetId) {
+  const pre = preloaded.get(String(assetId));
+  const cur = document.getElementById(elId);
+  if (!pre || !cur) return false;
+  preloaded.delete(String(assetId));
+  cur.pause();
+  pre.id = elId;
+  pre.preload = "auto";
+  cur.replaceWith(pre);
+  return true;
+}
+
 // ---------- question generation ----------
 function weightFor(code, kind) {
   const s = stats[code]?.[kind];
@@ -710,7 +869,7 @@ async function makeQuestion() {
     }
     const target = weightedPick(cands, kind);
     let media;
-    try { media = await getMedia(target.code); }
+    try { media = kind === "audio" ? await mediaFor(target.code) : await getMedia(target.code); }
     catch (e) { if (e.notFound) { noMedia.photo.add(target.code); noMedia.audio.add(target.code); continue; } throw e; }
     const list = session.fixedAudio ? session.fixedAudio[target.code] || []
       : kind === "photo" ? photosFor(media) : media.audio.filter(soundMatches);
@@ -718,6 +877,7 @@ async function makeQuestion() {
     const asset = pick(list);
     const options = shuffle([target, ...pickDistractors(target, settings.nOptions - 1)]);
     if (kind === "photo") { const img = new Image(); img.src = photoUrl(asset.id); }
+    else preloadRec(asset.id);
     if (media.photos[0]) { const th = new Image(); th.src = photoUrl(media.photos[0].id, 320); }   // picture for the answer box
     // "All the species' photos": the drawn photo first, then the others in random order, to swipe through
     const photos = kind === "photo" && settings.photoCount === "all" && list.length > 1
@@ -855,6 +1015,7 @@ function renderQuestion(q) {
           <input type="range" id="volSlider" class="vol" min="0" max="1" step="0.05" aria-label="Volume" title="Volume">
         </div>
       </div>`;
+    usePreloaded("aud", q.asset.id);
     const aud = $("#aud");
     const pb = $("#playBtn");
     const fmt = (t) => (isFinite(t) ? `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}` : "0:00");
@@ -1158,11 +1319,13 @@ function onKey(e) {
 
 // ---------- listen mode: no quiz, plays each species and says its name ----------
 // Voices to try for each name language, best first.
-const SPEECH_LANGS = {
-  en: ["en-US", "en-GB", "en"], es_CR: ["es-CR", "es-MX", "es-US", "es-419", "es"], es: ["es-ES", "es"],
-  es_MX: ["es-MX", "es-US", "es-419", "es"], pt_BR: ["pt-BR", "pt"], fr: ["fr-FR", "fr"], de: ["de-DE", "de"],
-};
-const listen = { on: false, order: [], idx: 0, token: 0, clipSeq: 0, paused: false, phase: "", skipped: 0, wake: null, shownRec: null };
+const SPEECH_LANGS = new Proxy({
+  en: ["en-US", "en-GB", "en"], es: ["es-ES", "es"], pt_BR: ["pt-BR", "pt"], fr: ["fr-FR", "fr"], de: ["de-DE", "de"],
+}, {
+  // a Latin American country: that country's voice if the phone has one, else a Latin American one, else any Spanish
+  get: (o, k) => o[k] || (/^es_[A-Z]{2}$/.test(k) ? [k.replace("_", "-"), "es-419", "es-US", "es-MX", "es"] : undefined),
+});
+const listen = { plan: new Map(), on: false, order: [], idx: 0, token: 0, clipSeq: 0, paused: false, phase: "", skipped: 0, wake: null, shownRec: null };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function startListening(fromLiked = false) {
@@ -1260,13 +1423,20 @@ async function playListenItem(i) {
   renderListen(sp, null, false);
   let media = null;
   let loadErr = "";
-  try { media = await getMedia(sp.code); } catch (e) { if (!e.notFound) { console.warn(e); loadErr = e.message || String(e); } }
+  try { media = await mediaFor(sp.code); } catch (e) { if (!e.notFound) { console.warn(e); loadErr = e.message || String(e); } }
   if (!alive()) return;
-  // get the next bird ready while this one plays
+  const recs = listen.plan.get(sp.code) || chooseRecs(sp, media);
+  listen.plan.delete(sp.code);
+  recs.forEach((r) => preloadRec(r.id));   // this bird's other recordings
+  // get the next bird ready while this one plays: its recordings chosen now and their first one buffering
   const nxt = listen.order[i + 1];
-  if (nxt) getMedia(nxt.code).catch(() => {});
-  const recs = sp.fixedRecs ? shuffle(sp.fixedRecs)
-    : media ? shuffle(media.audio.filter(soundMatches)).slice(0, settings.recsPerSpecies || 1) : [];
+  if (nxt) (nxt.fixedRecs ? Promise.resolve(null) : mediaFor(nxt.code)).then((m) => {
+    if (!listen.on || listen.plan.has(nxt.code)) return;
+    const r = chooseRecs(nxt, m);
+    listen.plan.set(nxt.code, r);
+    if (r[0]) preloadRec(r[0].id);
+    const th = m?.photos?.[0]?.id; if (th) { const im = new Image(); im.src = photoUrl(th, 320); }
+  }).catch(() => {});
   if (!recs.length) {
     if (++listen.skipped >= listen.order.length) { $("#lStatus").textContent = "None of these species has recordings that fit the sound filter."; return; }
     listen.flash = loadErr ? `Couldn't load ${sp.comName} from eBird (${loadErr}), so it was skipped.`
@@ -1294,23 +1464,36 @@ async function playListenItem(i) {
   if (alive()) playListenItem(i + 1);
 }
 
+function chooseRecs(sp, media) {
+  return sp.fixedRecs ? shuffle(sp.fixedRecs)
+    : media ? shuffle(media.audio.filter(soundMatches)).slice(0, 1) : [];   // one recording per bird
+}
+
 /** How common each species is (eBird bar chart frequency) in the loaded list's region(s); null if there is none.
  *  Kept for 30 days per region. */
 async function commonness() {
   const regions = pool?.freqRegions || [];
   if (!regions.length) return null;
-  const total = new Map();
+  const total = new Map(), weeks = new Map();
   for (const r of regions) {
     const key = "fq_" + r;
     let c = await store.get(key, null);
-    if (!c || Date.now() - c.at > MEDIA_TTL) {
-      try { c = { at: Date.now(), v: parseBarchart(await ebirdHtml(barchartPath(r))) }; }
+    if (!c || !c.w || Date.now() - c.at > MEDIA_TTL) {   // (older saves have no weekly values: read again once)
+      try { const html = await ebirdHtml(barchartPath(r)); c = { at: Date.now(), v: parseBarchart(html), w: parseBarchartWeeks(html) }; }
       catch (e) { console.warn("Bar chart not available for", r, e); continue; }
       if (Object.keys(c.v).length) await store.set(key, c);
     }
     for (const [k, s] of Object.entries(c.v)) total.set(k, (total.get(k) || 0) + s);
+    // several places: a week counts with the highest value among them
+    for (const [k, w] of Object.entries(c.w || {})) {
+      const prev = weeks.get(k);
+      weeks.set(k, prev ? [...w].map((d, i) => Math.max(+d, +prev[i])).join("") : w);
+    }
   }
-  return total.size ? total : null;
+  if (!total.size) return null;
+  total.season = new Map();
+  for (const [k, w] of weeks) { const s = seasonality(w); if (s) total.season.set(k, s); }
+  return total;
 }
 
 /** End of a set with a chosen number of species: offer the same species again, or a new set. */
@@ -1346,12 +1529,16 @@ function renderListen(sp, rec, revealed, thumb, j = 0, total = 1) {
   else if (listen.shownRec !== rec.id) {
     listen.shownRec = rec.id;
     $("#lSpecBox").innerHTML = `<div id="lSpecSlot"></div>`;
+    usePreloaded("lAud", rec.id);   // the player that has been buffering this recording, if any
     showSpectrogram($("#lSpecSlot"), rec.id, $("#lAud"));
   }
   $("#lCredit").innerHTML = rec ? `Recording: ${esc(rec.credit || "unknown")} · <a href="${esc(rec.mlUrl)}" target="_blank" rel="noopener">${esc(rec.ml || "Macaulay Library")}</a>` : "";
+  // once the name is shown: what the recording is, where and when it was made (as in the quiz's answer box)
+  const recInfo = rec ? [assetLabel(rec, settings.locale), rec.where, rec.date].filter(Boolean).join(" · ") : "";
   $("#lName").innerHTML = revealed
     ? `${thumb ? `<a class="reveal-thumb" href="${speciesUrl(sp.code)}" target="_blank" rel="noopener"><img src="${photoUrl(thumb, 320)}" alt=""></a>` : ""}
-       <div class="reveal-text"><strong class="l-name">${esc(sp.comName)}</strong><br><i>${esc(sp.sciName)}</i></div>`
+       <div class="reveal-text"><strong class="l-name">${esc(sp.comName)}</strong><br><i>${esc(sp.sciName)}</i>
+         ${recInfo ? `<div class="rec-info muted">${esc(recInfo)}</div>` : ""}</div>`
     : rec ? `<button class="btn tell-btn" id="lTellBtn" title="Stop the sound and tell me (Enter)">🔈 Tell me now<small>otherwise the name comes after the sound</small></button>`
     : `<div class="reveal-text muted">Loading…</div>`;
   if (navigator.mediaSession && window.MediaMetadata) {
@@ -1389,7 +1576,8 @@ function playClip(rec, alive) {
     a.onended = finish;
     a.onerror = finish;   // a recording that won't load is skipped
     listen.endClip = () => { listen.told = true; finish(); };   // "Tell me now"
-    a.src = audioUrl(rec.id);
+    const url = audioUrl(rec.id);
+    if (a.src !== url) a.src = url; else if (a.currentTime) a.currentTime = 0;   // keep what is already buffered
     a.volume = base;
     if (!listen.paused) a.play().catch(() => {});
   });
@@ -1433,31 +1621,73 @@ function silentLoop(on) {
 }
 
 async function sayName(sp, alive) {
-  const text = settings.saySci && sp.sciName ? `${sp.comName}. ${sp.sciName}` : sp.comName;
-  for (let tries = 0; tries < 6 && alive(); tries++) {
-    listen.phase = "speak";
-    while (listen.paused && alive()) await sleep(150);
-    if (!alive()) return;
-    const r = await speakOnce(text);
-    if (!(r === "interrupted" && listen.paused)) return;   // said (or can't speak); if paused mid-name, say it again
+  const parts = [[sp.comName, false]];
+  if (settings.saySci && sp.sciName) parts.push([sp.sciName, true]);
+  for (const [text, latin] of parts) {
+    for (let tries = 0; tries < 6 && alive(); tries++) {
+      listen.phase = "speak";
+      while (listen.paused && alive()) await sleep(150);
+      if (!alive()) return;
+      const r = await speakOnce(text, latin);
+      if (!(r === "interrupted" && listen.paused)) break;   // said (or can't speak); if paused mid-name, say it again
+    }
+    if (latin === false && parts.length > 1) await sleep(250);
   }
 }
 
-function speakOnce(text) {
+/** Respell a scientific name so a Spanish voice reads it the way Latin is usually said in biology:
+ *  ae/oe as "e", ph as "f", ch and th as "k" and "t", y as "i", g always hard, qu as "cu", no double consonants. */
+export function latinForSpanish(name) {
+  return name.toLowerCase()
+    .replace(/ae|oe/g, "e").replace(/ph/g, "f").replace(/th/g, "t").replace(/rh/g, "r").replace(/ch/g, "k")
+    .replace(/y/g, "i").replace(/j/g, "i").replace(/qu/g, "cu")
+    .replace(/gu(?=[ei])/g, "gü").replace(/g(?=[ei])/g, "gu")
+    .replace(/([bdfglmnpstvz])\1/g, "$1")
+    // sound groups no Spanish word has, which the voice would spell out letter by letter
+    .replace(/\b(?:tz|ts)/g, "s").replace(/tz/g, "ts")            // tzacatl → sacatl
+    .replace(/\bp([st])/g, "$1").replace(/\b[cgm]n/g, "n")     // Psittacus → sitacus, Pteroglossus → teroglosus, Gnorimopsar → norimopsar
+    .replace(/\bx/g, "s")                                        // Xiphorhynchus → sifor…
+    .replace(/([^aeiou\s])l\b/g, "$1el").replace(/([^aeiou\s])r\b/g, "$1er");   // a word ending in tl, cl… → tel, cel
+}
+
+function speakOnce(text, latin = false) {
   const ss = window.speechSynthesis;
   if (!ss) return Promise.resolve("none");
   return new Promise((resolve) => {
     const u = new SpeechSynthesisUtterance(text);
-    const langs = SPEECH_LANGS[settings.locale] || ["en-US"];
+    if (latin) {
+      // Scientific names: a Spanish voice (Latin American first: c and z as "s", as most biologists say them),
+      // reading a Latin-style respelling. Without any Spanish voice, the usual voice reads the name as written.
+      const vs = ss.getVoices(), l = (x) => x.lang.replace("_", "-").toLowerCase();
+      const v = ["es-419", "es-us", "es-mx"].map((k) => vs.find((x) => l(x) === k)).find(Boolean)
+        || vs.find((x) => /^es-/.test(l(x)) && l(x) !== "es-es") || vs.find((x) => /^es/.test(l(x)));
+      if (v) { u.text = latinForSpanish(text); u.voice = v; u.lang = v.lang; u.rate = 0.9; u.volume = 0.75; return speakUtterance(ss, u, resolve); }
+    }
+    // Spanish names: the accent chosen under "Spanish voice" (Latin American or Spain), whichever name list is used
+    const spanish = /^es/.test(settings.locale);
+    const accent = !spanish ? null : settings.voice === "spain" ? "spain" : settings.voice === "latam" ? "latam" : settings.locale === "es" ? "spain" : "latam";
+    const langs = accent === "spain" ? ["es-ES", "es"]
+      : accent === "latam" ? [...(settings.locale.length > 2 ? [settings.locale.replace("_", "-")] : []), "es-419", "es-US", "es-MX"]
+      : SPEECH_LANGS[settings.locale] || ["en-US"];
     u.lang = langs[0];
     const voices = ss.getVoices();
     const norm = (l) => l.replace("_", "-").toLowerCase();
+    let v = null;
     for (const l of langs) {
-      const v = voices.find((x) => norm(x.lang) === l.toLowerCase()) || (l.length === 2 && voices.find((x) => norm(x.lang).startsWith(l + "-")));
-      if (v) { u.voice = v; u.lang = v.lang; break; }
+      v = voices.find((x) => norm(x.lang) === l.toLowerCase()) || (l.length === 2 && voices.find((x) => norm(x.lang).startsWith(l + "-")));
+      if (v) break;
     }
+    // Latin American: otherwise any Spanish voice that isn't from Spain, and only then a Spain one
+    if (!v && accent === "latam") v = voices.find((x) => /^es-/.test(norm(x.lang)) && norm(x.lang) !== "es-es") || voices.find((x) => /^es/.test(norm(x.lang)));
+    if (v) { u.voice = v; u.lang = v.lang; }
     u.rate = 0.95;
     u.volume = 0.75;   // a quarter softer: at full volume the name can be louder than the recordings
+    speakUtterance(ss, u, resolve);
+  });
+}
+
+function speakUtterance(ss, u, resolve) {
+    const text = u.text;
     let done = false;
     const end = (r) => { if (!done) { done = true; clearTimeout(t); resolve(r); } };
     u.onend = () => end("done");
@@ -1465,7 +1695,6 @@ function speakOnce(text) {
     const t = setTimeout(() => end("timeout"), 3000 + text.length * 150);   // some engines never report the end
     ss.cancel();
     ss.speak(u);
-  });
 }
 
 /** Keep the screen on while listening (in the car the page has to keep running). */

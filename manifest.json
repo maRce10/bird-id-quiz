@@ -15,6 +15,7 @@
     "https://ebird.org/*",
     "https://api.ebird.org/*",
     "https://cdn.download.ams.birds.cornell.edu/*",
+    "https://search.macaulaylibrary.org/*",
     "https://nominatim.openstreetmap.org/*"
   ],
   "background": {

@@ -290,3 +290,5 @@ textarea { width: 100%; resize: vertical; }
 .type-answer input.wrong { border-color: var(--bad); background: var(--bad-soft); }
 .type-hint { display: block; margin-bottom: 12px; }
 .options:has(.type-answer) { display: block; }
+
+.reveal-text .rec-info { font-size: .85em; margin-top: .35em; line-height: 1.35; }

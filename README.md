@@ -10,7 +10,9 @@ curated photos and recordings shown on each [eBird](https://ebird.org) species p
   is forgiven unless it is closer to another species in the list.
 - **Listen and learn:** no quiz. It plays each species' recordings, then says its name out loud (in the chosen
   language) and moves on, like a playlist for the car. If you already know it, tap *Tell me now* to hear the name
-  straight away. Play the species from most to least common (eBird's
+  straight away. With Spanish names, choose a Latin American or a Spain voice (whichever the phone or computer has). Scientific names are read Latin-style by a Spanish voice when one is installed. *Recordings from → This area first* uses Macaulay Library recordings made in the list's region (closest
+  first for a hotspot or place); a species with fewer than 3 there is searched in the larger regions up to the
+  country, and only then are eBird's picks for the species used. Play the species from most to least common (eBird's
   bar-chart frequency for the region, hotspot or checklist) or in random order, all of them or just the top 10–100. The screen stays on, and car or headphone buttons skip and pause.
 - **Liked recordings:** tap the ♡ on any recording to save it to your own playlist, then listen to it or take a quiz
   on just those recordings. Open them from the "♥ Liked" link at the top of the page.
@@ -19,7 +21,7 @@ curated photos and recordings shown on each [eBird](https://ebird.org) species p
 - **Choose what to study:** an eBird region, hotspot or checklist (or several), a place name or coordinates (birds reported nearby,
   or a nearby hotspot's list), or your own list of species. Then narrow it down by family or single species.
 - After each answer, **More info** opens eBird's identification text for the species.
-- **Names in several languages**, including Costa Rican Spanish.
+- **Names in several languages:** English, Spanish from Spain, or the Spanish names of a Latin American country (Argentina, Chile, Costa Rica, Cuba, Ecuador, México, Panamá, Perú, Puerto Rico, Dominican Republic, Uruguay, Venezuela; birds a country's list doesn't name get the Spain name), Brazilian Portuguese, French and German.
 - Species you miss come up more often, and you can practise just the ones you missed.
 
 ## Where it works
@@ -81,7 +83,9 @@ Firefox Nightly can install unsigned extensions:
      The key is stored only in your browser and sent only to eBird.
    - **Type the species:** eBird species codes, species-page links, or exact English or scientific names.
 3. By default, birds eBird marks as escaped from captivity (and provisional introductions) are left out; untick
-   *Only wild birds* to include them. Optionally leave out rare species (using eBird's bar-chart frequency: drop rarities, keep only common species, or
+   *Only wild birds* to include them. Choose whether to include migrants, leave them out (year-round birds only) or study only
+   migrants: from eBird's weekly bar charts, a bird absent or scarce in the area for 6 weeks or more in a row
+   counts as a migrant or seasonal visitor; species too rare to tell count as year-round. Optionally leave out rare species (using eBird's bar-chart frequency: drop rarities, keep only common species, or
    the 50–200 most common), narrow the list by family or species, choose the quiz type and language, and start.
 
 Keys: `1`–`6` answer · `Enter` next · `Space` play/pause · `R` replay the sound · `←` `→` other photos.

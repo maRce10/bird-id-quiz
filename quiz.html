@@ -127,6 +127,13 @@
               <option value="top200">The 200 most common</option>
             </select>
             <small class="muted" id="rarityNote"></small>
+            <label for="migrantSel"><strong>Migrants</strong></label>
+            <select id="migrantSel">
+              <option value="all">Include migrants</option>
+              <option value="resident">Leave out migrants (year-round birds only)</option>
+              <option value="migrant">Only migrants</option>
+            </select>
+            <small class="muted" id="migrantNote"></small>
             <label class="check wild-check"><input type="checkbox" id="wildChk" checked> Only wild birds
               <small class="muted" id="wildNote">(leave out birds eBird marks as escaped from captivity)</small></label>
           </div>
@@ -152,6 +159,13 @@
               <option value="song">Songs only</option>
               <option value="call">Calls only</option>
             </select>
+          </label>
+          <label class="field" id="localRecsField"><span>Recordings from</span>
+            <select id="localRecsSel">
+              <option value="anywhere">Anywhere (eBird's picks)</option>
+              <option value="area">This area first</option>
+            </select>
+            <small class="muted" id="localRecsNote" hidden></small>
           </label>
           <label class="field" id="photoSexField"><span>Photos</span>
             <select id="photoSexSel">
@@ -203,9 +217,6 @@
               <option value="60">1 minute</option><option value="0">The whole recording</option>
             </select>
           </label>
-          <label class="field listen-only"><span>Recordings per species</span>
-            <select id="recsSel"><option>1</option><option>2</option><option>3</option></select>
-          </label>
           <label class="field listen-only"><span>Say the name</span>
             <select id="saySel">
               <option value="before">Before the recordings</option>
@@ -213,12 +224,30 @@
               <option value="both">Before and after</option>
             </select>
           </label>
+          <label class="field listen-only" id="voiceField"><span>Spanish voice</span>
+            <select id="voiceSel">
+              <option value="latam">Latin American</option>
+              <option value="spain">Spain</option>
+            </select>
+          </label>
           <label class="field"><span>Names in</span>
             <select id="localeSel">
               <option value="en">English</option>
-              <option value="es_CR">Español (Costa Rica)</option>
-              <option value="es">Español</option>
-              <option value="es_MX">Español (México)</option>
+              <option value="es">Español (España)</option>
+              <optgroup label="Español de Latinoamérica (nombres de cada país)">
+                <option value="es_AR">Argentina</option>
+                <option value="es_CL">Chile</option>
+                <option value="es_CR">Costa Rica</option>
+                <option value="es_CU">Cuba</option>
+                <option value="es_EC">Ecuador</option>
+                <option value="es_MX">México</option>
+                <option value="es_PA">Panamá</option>
+                <option value="es_PE">Perú</option>
+                <option value="es_PR">Puerto Rico</option>
+                <option value="es_DO">República Dominicana</option>
+                <option value="es_UY">Uruguay</option>
+                <option value="es_VE">Venezuela</option>
+              </optgroup>
               <option value="pt_BR">Português (Brasil)</option>
               <option value="fr">Français</option>
               <option value="de">Deutsch</option>

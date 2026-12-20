@@ -247,6 +247,35 @@ export function parseBarchart(html) {
   return out;
 }
 
+/** The bar chart's 48 weekly frequency classes for each species, as a string of digits ("0012…"). */
+export function parseBarchartWeeks(html) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const out = {};
+  for (const tr of doc.querySelectorAll("tr.rC")) {
+    const a = tr.querySelector("a[data-species-code]");
+    if (!a) continue;
+    const w = [];
+    // weeks with no records are marked "sp" instead of b0…b9
+    for (const d of tr.querySelectorAll("td > div[class]")) { const m = d.className.match(/^(?:b(\d+)|sp)$/); if (m) w.push(m[1] || "0"); }
+    if (w.length === 48) out[a.getAttribute("data-species-code")] = w.join("");
+  }
+  return out;
+}
+
+/** "resident" or "migrant" from 48 weekly bar-chart classes: a species that is absent, or under 30% of its best
+ *  week, for 6 weeks or more in a row (counting round the year) is a migrant or seasonal visitor. Species too
+ *  rare to tell (never above class 1) give null. */
+export function seasonality(weeks) {
+  const w = [...weeks].map(Number);
+  const peak = Math.max(...w);
+  if (peak < 2) return null;
+  const low = w.map((v) => v < 0.3 * peak);
+  if (low.every(Boolean)) return null;
+  let run = 0, best = 0;
+  for (let i = 0; i < 96; i++) { run = low[i % 48] ? run + 1 : 0; best = Math.max(best, run); }
+  return best >= 6 ? "migrant" : "resident";
+}
+
 /** eBird's label for a photo or recording ("Male", "Song", …) in the chosen language, falling back to English. */
 export function assetLabel(asset, locale = "en") {
   const t = asset.titles || {};
@@ -261,12 +290,24 @@ export const speciesUrl = (code) => `${EBIRD}/species/${code}`;
 // ---------- taxonomy (public, no key needed) ----------
 
 export async function taxonomyFor(codes, locale = "en") {
+  const get = async (chunk, loc) => {
+    const r = await fetch(`${TAXO}?fmt=json&locale=${encodeURIComponent(loc)}&species=${chunk.join(",")}`);
+    if (!r.ok) throw new Error("Could not load eBird taxonomy (" + r.status + ")");
+    return r.json();
+  };
   const out = [];
   for (let i = 0; i < codes.length; i += 150) {
     const chunk = codes.slice(i, i + 150);
-    const r = await fetch(`${TAXO}?fmt=json&locale=${encodeURIComponent(locale)}&species=${chunk.join(",")}`);
-    if (!r.ok) throw new Error("Could not load eBird taxonomy (" + r.status + ")");
-    out.push(...(await r.json()));
+    const taxa = await get(chunk, locale);
+    // A Latin American country's list only names that country's birds; the others come back in English.
+    // For those, use the Spanish (Spain) name instead.
+    if (/^es_/.test(locale)) {
+      const [en, es] = await Promise.all([get(chunk, "en"), get(chunk, "es")]);
+      const enName = new Map(en.map((t) => [t.speciesCode, t.comName]));
+      const esName = new Map(es.map((t) => [t.speciesCode, t.comName]));
+      for (const t of taxa) if (t.comName === enName.get(t.speciesCode) && esName.has(t.speciesCode)) t.comName = esName.get(t.speciesCode);
+    }
+    out.push(...taxa);
   }
   return out;
 }
@@ -275,6 +316,48 @@ export async function fullTaxonomy(locale = "en") {
   const r = await fetch(`${TAXO}?fmt=json&cat=species&locale=${encodeURIComponent(locale)}`);
   if (!r.ok) throw new Error("Could not load eBird taxonomy (" + r.status + ")");
   return r.json();
+}
+
+// ---------- Macaulay Library search (recordings from a region) ----------
+
+const ML_SEARCH = "https://search.macaulaylibrary.org/api/v2/search";
+
+/** Recordings of a species from one eBird region (country, state/province or county), best rated first.
+ *  The search sits behind the same bot check as eBird: if it answers with the check, the helper tab
+ *  opens it once so the check can run, then the search is asked again. */
+export async function regionRecordings(code, region, count = 50) {
+  const url = `${ML_SEARCH}?taxonCode=${encodeURIComponent(code)}&mediaType=audio&regionCode=${encodeURIComponent(region)}&sort=rating_rank_desc&count=${count}`;
+  const tryJson = async () => {
+    const r = await fetch(url, { credentials: "include" });
+    const t = await r.text();
+    try { return JSON.parse(t); } catch (_) { return null; }
+  };
+  let list = await tryJson();
+  if (!list) {
+    const html = await loadPageInTab(await ownTab(), url);
+    const text = new DOMParser().parseFromString(html, "text/html").body?.textContent || "";
+    try { list = JSON.parse(text); } catch (_) { list = await tryJson(); }
+  }
+  if (!Array.isArray(list)) throw new Error("Macaulay Library search did not answer.");
+  return list.filter((x) => x && x.assetId && !x.restricted && x.mediaType === "audio").map((x) => {
+    const tags = (x.tags || []).map((t) => String(t).toLowerCase());
+    const song = tags.includes("song"), call = tags.includes("call");
+    const loc = x.location || {};
+    return {
+      id: x.assetId, kind: "audio",
+      soundType: song && call ? "both" : song ? "song" : call ? "call" : "other",
+      titles: {}, title: song && call ? "Song and call" : song ? "Song" : call ? "Call" : "",
+      credit: x.userDisplayName || "", ml: "ML" + x.assetId, mlUrl: `https://macaulaylibrary.org/asset/${x.assetId}`,
+      where: [loc.name, loc.subnational1Name, loc.countryName].filter(Boolean).join(", "),
+      date: x.obsDtDisplay || "", lat: loc.latitude, lng: loc.longitude, rating: x.rating || 0,
+    };
+  });
+}
+
+/** An eBird region code and the larger ones it sits in: US-NY-061 → US-NY-061, US-NY, US. */
+export function regionLadder(code) {
+  const parts = String(code).split("-");
+  return parts.map((_, i) => parts.slice(0, parts.length - i).join("-"));
 }
 
 // ---------- places (eBird API, needs the user's free key) ----------

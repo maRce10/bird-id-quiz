@@ -21,7 +21,7 @@ curated photos and recordings shown on each [eBird](https://ebird.org) species p
 - **Choose what to study:** an eBird region, hotspot or checklist (or several), a place name or coordinates (birds reported nearby,
   or a nearby hotspot's list), or your own list of species. Then narrow it down by family or single species.
 - After each answer, **More info** opens eBird's identification text for the species.
-- **Names in several languages:** English, Spanish from Spain, or the Spanish names of a Latin American country (Argentina, Chile, Costa Rica, Cuba, Ecuador, México, Panamá, Perú, Puerto Rico, Dominican Republic, Uruguay, Venezuela; birds a country's list doesn't name get the Spain name), Brazilian Portuguese, French and German.
+- **Names in several languages:** English, Spanish (choose the names of Spain or of a Latin American country: Argentina, Chile, Costa Rica, Cuba, Ecuador, México, Panamá, Perú, Puerto Rico, Dominican Republic, Uruguay, Venezuela; birds a country's list doesn't name get the Spain name), Brazilian Portuguese, French and German.
 - Species you miss come up more often, and you can practise just the ones you missed.
 
 ## Where it works

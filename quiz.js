@@ -89,7 +89,8 @@ async function init() {
   $("#answerSel").value = settings.answerBy || "choose";
   $("#distSel").value = settings.distractors;
   $("#lenSel").value = String(settings.length);
-  $("#localeSel").value = settings.locale;
+  $("#langSel").value = /^es/.test(settings.locale) ? "es" : settings.locale;
+  if (/^es/.test(settings.locale)) $("#esNamesSel").value = settings.locale;
   $("#sciChk").checked = settings.showSci;
   syncSoundField();   // again, now that the language is set (the Spanish voice choice depends on it)
   setSource(settings.source);
@@ -143,7 +144,7 @@ async function init() {
     if (d) toggleLike(d.asset, d.sp);
   });
   $("#setupBtn").addEventListener("click", () => show("setup"));
-  for (const id of ["#modeSel", "#soundTypeSel", "#photoSexSel", "#photoCountSel", "#clipSel", "#listenOrderSel", "#listenMaxSel", "#localRecsSel", "#saySel", "#voiceSel", "#saySciChk", "#answerSel", "#nOptSel", "#distSel", "#lenSel", "#localeSel", "#sciChk"]) {
+  for (const id of ["#modeSel", "#soundTypeSel", "#photoSexSel", "#photoCountSel", "#clipSel", "#listenOrderSel", "#listenMaxSel", "#localRecsSel", "#saySel", "#voiceSel", "#saySciChk", "#answerSel", "#nOptSel", "#distSel", "#lenSel", "#langSel", "#esNamesSel", "#sciChk"]) {
     $(id).addEventListener("change", readSettings);
   }
   document.addEventListener("keydown", onKey);
@@ -175,7 +176,7 @@ function readSettings() {
   settings.answerBy = $("#answerSel").value;
   settings.distractors = $("#distSel").value;
   settings.length = +$("#lenSel").value;
-  settings.locale = $("#localeSel").value;
+  settings.locale = $("#langSel").value === "es" ? $("#esNamesSel").value : $("#langSel").value;
   settings.showSci = $("#sciChk").checked;
   settings.region = $("#regionInput").value.trim();
   settings.listText = $("#listInput").value;
@@ -656,7 +657,9 @@ function syncSoundField() {
   $("#photoSexField").hidden = $("#photoCountField").hidden = m === "audio" || m === "listen";
   $$(".quiz-only").forEach((e) => { e.hidden = m === "listen"; });
   $$(".listen-only").forEach((e) => { e.hidden = m !== "listen"; });
-  $("#voiceField").hidden = m !== "listen" || !/^es/.test($("#localeSel").value);   // only for names in Spanish
+  const es = $("#langSel").value === "es";
+  $("#esNamesField").hidden = !es;                    // only for names in Spanish
+  $("#voiceField").hidden = m !== "listen" || !es;
   $$(".choice-only").forEach((e) => { e.hidden = m === "listen" || $("#answerSel").value === "type"; });
   $("#startBtn").textContent = m === "listen" ? "Start listening" : "Start quiz";
 }
@@ -735,7 +738,7 @@ function syncLocalRecs() {
   $("#localRecsSel").disabled = !area;
   note.hidden = field.hidden;
   note.textContent = !area
-    ? "Needs a list from a region, hotspot, checklist or place (with a typed list, recordings come from anywhere)."
+    ? "Needs a region, hotspot or place list."
     : settings.localRecs === "area"
       ? `From ${area.regions.join(", ")}${area.lat != null ? ", closest first" : ""}. Too few there: wider, up to the country, then eBird's picks.`
       : "";
@@ -744,6 +747,7 @@ function syncLocalRecs() {
 
 const LOCAL_MIN = 3, LOCAL_MAX = 12;
 const localMem = new Map();
+let localFailedAt = 0;
 
 /** Up to 12 recordings of a species, nearest first: from the list's region, then the larger regions around it.
  *  Fewer than 3 anywhere in the country → none (eBird's picks are used instead). Kept for 30 days. */
@@ -781,11 +785,15 @@ async function localAudio(code) {
 /** The species' photos and recordings, with the recordings from the list's area when that is chosen. */
 async function mediaFor(code) {
   const media = await getMedia(code);
-  if (settings.localRecs !== "area" || !pool?.area) return media;
+  if (settings.localRecs !== "area" || !pool?.area || Date.now() - localFailedAt < 5 * 60e3) return media;
   try {
     const local = await localAudio(code);
     if (local.length) return { ...media, audio: local };
-  } catch (e) { console.warn("Local recordings not available for", code, e); }
+  } catch (e) {
+    // the search is out of reach: use eBird's picks for a while instead of waiting on it for every bird
+    localFailedAt = Date.now();
+    console.warn("Local recordings not available for", code, e);
+  }
   return media;
 }
 

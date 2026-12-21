@@ -322,23 +322,42 @@ export async function fullTaxonomy(locale = "en") {
 
 const ML_SEARCH = "https://search.macaulaylibrary.org/api/v2/search";
 
+let mlClearing = null;   // one bot check at a time, shared by every search waiting on it
+
+/** Open a Macaulay search in the helper tab so its bot check can run; resolves once the results page is there. */
+async function clearMlCheck(url, timeoutMs = 30000) {
+  const tabId = await ownTab();
+  await chrome.tabs.update(tabId, { url });
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    await sleep(500);
+    const t = await chrome.tabs.get(tabId);
+    if ((t.url || "").startsWith(ML_SEARCH) && t.status === "complete" && !/not a bot/i.test(t.title || "")) {
+      const [res] = await chrome.scripting.executeScript({ target: { tabId }, func: () => document.body?.innerText || "" });
+      if (/^\s*\[/.test(res.result)) return tabId;
+    }
+  }
+  throw new Error("Macaulay Library's bot check did not clear.");
+}
+
 /** Recordings of a species from one eBird region (country, state/province or county), best rated first.
- *  The search sits behind the same bot check as eBird: if it answers with the check, the helper tab
- *  opens it once so the check can run, then the search is asked again. */
+ *  The search sits behind the same bot check as eBird: if it answers with the check, the helper tab opens
+ *  a search once so the check can run, then the search is asked again (directly, or from inside that tab). */
 export async function regionRecordings(code, region, count = 50) {
   const url = `${ML_SEARCH}?taxonCode=${encodeURIComponent(code)}&mediaType=audio&regionCode=${encodeURIComponent(region)}&sort=rating_rank_desc&count=${count}`;
-  const tryJson = async () => {
-    const r = await fetch(url, { credentials: "include" });
-    const t = await r.text();
-    try { return JSON.parse(t); } catch (_) { return null; }
-  };
-  let list = await tryJson();
+  const parse = (t) => { try { const j = JSON.parse(t); return Array.isArray(j) ? j : null; } catch (_) { return null; } };
+  const direct = async () => { try { const r = await fetch(url, { credentials: "include" }); return parse(await r.text()); } catch (_) { return null; } };
+  let list = await direct();
   if (!list) {
-    const html = await loadPageInTab(await ownTab(), url);
-    const text = new DOMParser().parseFromString(html, "text/html").body?.textContent || "";
-    try { list = JSON.parse(text); } catch (_) { list = await tryJson(); }
+    if (!mlClearing) mlClearing = clearMlCheck(url).finally(() => { mlClearing = null; });
+    const tabId = await mlClearing;
+    list = await direct();
+    if (!list) {   // the browser did not send the cleared check's cookie: ask from the search page itself
+      const r = await fetchInTab(tabId, url).catch(() => null);
+      list = r && parse(r.text);
+    }
   }
-  if (!Array.isArray(list)) throw new Error("Macaulay Library search did not answer.");
+  if (!list) throw new Error("Macaulay Library search did not answer.");
   return list.filter((x) => x && x.assetId && !x.restricted && x.mediaType === "audio").map((x) => {
     const tags = (x.tags || []).map((t) => String(t).toLowerCase());
     const song = tags.includes("song"), call = tags.includes("call");
